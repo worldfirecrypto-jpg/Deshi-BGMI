@@ -1,0 +1,8 @@
+{
+  "appId": "com.deshibgmi.game",
+  "appName": "Deshi BGMI",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

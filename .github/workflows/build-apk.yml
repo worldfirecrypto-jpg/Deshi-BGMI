@@ -32,18 +32,38 @@ jobs:
       - name: Setup Capacitor Android
         run: |
           npm install --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "Deshi BGMI" "com.deshibgmi.game" --web-dir dist
-          npx cap add android
+          rm -f capacitor.config.ts capacitor.config.js
+          cat <<'EOF' > capacitor.config.json
+          {
+            "appId": "com.deshibgmi.game",
+            "appName": "Deshi BGMI",
+            "webDir": "dist",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
           npx cap sync android
 
       - name: Build Debug APK
         run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -d "$SDK_DIR" ]; then
+            echo "sdk.dir=$SDK_DIR" > android/local.properties
+            if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+              yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+            fi
+          fi
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload Deshi BGMI APK
         uses: actions/upload-artifact@v4
         with:
           name: Deshi-BGMI-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
