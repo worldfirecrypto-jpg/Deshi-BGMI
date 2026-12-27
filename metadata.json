@@ -1,0 +1,6 @@
+{
+  "name": "Deshi BGMI - Ultra Realistic",
+  "description": "3D Third-Person Battle Royale game with Deshi Dhaba, pakke eent ke ghar, rigged soldiers, AKM rifle, smart AI bots, and Blue Zone.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
