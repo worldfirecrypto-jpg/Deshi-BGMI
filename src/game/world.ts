@@ -5,9 +5,18 @@ import type {
   AABBCollider,
   BuildingFootprint,
   LootItemData,
+  LootKind,
   StairRamp,
+  VehicleKind,
 } from './types';
 import type { TextureBundle } from './textures';
+
+export interface VehicleSpawnDef {
+  kind: VehicleKind;
+  x: number;
+  z: number;
+  yaw: number;
+}
 
 export interface DeshiWorldHandle {
   group: THREE.Group;
@@ -18,6 +27,8 @@ export interface DeshiWorldHandle {
   buildings: BuildingFootprint[];
   lootItems: LootItemData[];
   lootMeshes: THREE.Group[];
+  crateMeshes: THREE.Mesh[];
+  vehicleSpawns: VehicleSpawnDef[];
   blueZoneMesh: THREE.Mesh;
   blueZoneMaterial: THREE.ShaderMaterial;
   safeZoneRing: THREE.LineLoop;
@@ -79,7 +90,7 @@ function addStaticBox(
 
 /** Realistic Sunset / Golden-Hour Indian Sky Dome Shader. */
 function createSkyDome(): THREE.Mesh {
-  const skyGeo = new THREE.SphereGeometry(210, 24, 16);
+  const skyGeo = new THREE.SphereGeometry(235, 24, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -111,8 +122,8 @@ function createSkyDome(): THREE.Mesh {
         vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
         col = mix(col, topColor, smoothstep(0.22, 0.85, h));
         float sunAmt = max(dot(d, sunDir), 0.0);
-        col += sunColor * pow(sunAmt, 14.0) * 0.36;
-        col += vec3(1.0, 0.96, 0.84) * smoothstep(0.996, 0.9992, sunAmt) * 1.15;
+        col += sunColor * pow(sunAmt, 24.0) * 0.32;
+        col += vec3(1.0, 0.94, 0.78) * smoothstep(0.9982, 0.9996, sunAmt) * 1.1;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -172,38 +183,22 @@ function buildDeshiDhaba(
     roughness: 0.9,
   });
 
-  // Raised concrete/brick platform (walkable)
   const platW = 13.5;
   const platD = 9.2;
-  addStaticBox(
-    dhaba,
-    physicsWorld,
-    colliders,
-    raycastObstacles,
-    platW,
-    0.26,
-    platD,
-    cx,
-    0.13,
-    cz,
-    brickMat,
-    { walkable: true, noPhysics: true },
-  );
-  // Shift mesh back to local coordinates since addStaticBox added to dhaba
-  const platMesh = dhaba.children[dhaba.children.length - 1] as THREE.Mesh;
-  platMesh.position.set(0, 0.13, 0);
+  addStaticBox(dhaba, physicsWorld, colliders, raycastObstacles, platW, 0.26, platD, cx, 0.13, cz, brickMat, {
+    walkable: true,
+    noPhysics: true,
+  });
+  (dhaba.children[dhaba.children.length - 1] as THREE.Mesh).position.set(0, 0.13, 0);
 
-  // Back wall (plaster + brick half-wainscot)
   addStaticBox(dhaba, physicsWorld, colliders, raycastObstacles, platW, 3.6, 0.45, cx, 2.06, cz - platD / 2 + 0.25, plasterMat);
   (dhaba.children[dhaba.children.length - 1] as THREE.Mesh).position.set(0, 2.06, -platD / 2 + 0.25);
 
-  // Half side walls so players can easily walk in/out & peek
   addStaticBox(dhaba, physicsWorld, colliders, raycastObstacles, 0.45, 3.6, 4.2, cx - platW / 2 + 0.25, 2.06, cz - 2.3, brickMat);
   (dhaba.children[dhaba.children.length - 1] as THREE.Mesh).position.set(-platW / 2 + 0.25, 2.06, -2.3);
   addStaticBox(dhaba, physicsWorld, colliders, raycastObstacles, 0.45, 3.6, 4.2, cx + platW / 2 - 0.25, 2.06, cz - 2.3, brickMat);
   (dhaba.children[dhaba.children.length - 1] as THREE.Mesh).position.set(platW / 2 - 0.25, 2.06, -2.3);
 
-  // Wooden/bamboo front support posts
   const postXs = [-6.2, -2.1, 2.1, 6.2];
   for (const px of postXs) {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 3.25, 8), woodMat);
@@ -212,7 +207,6 @@ function buildDeshiDhaba(
     dhaba.add(post);
   }
 
-  // Sloped corrugated tin roof
   const roof = new THREE.Mesh(new THREE.BoxGeometry(platW + 1.2, 0.12, platD + 1.4), tinMat);
   roof.position.set(0, 3.72, 0.1);
   roof.rotation.x = 0.085;
@@ -220,7 +214,6 @@ function buildDeshiDhaba(
   roof.receiveShadow = true;
   dhaba.add(roof);
 
-  // Hero "DESHI DHABA" painted signboard mounted proudly on front facade
   const signFrame = new THREE.Mesh(new THREE.BoxGeometry(7.6, 2.3, 0.18), woodMat);
   signFrame.position.set(0, 4.65, platD / 2 + 0.35);
   signFrame.castShadow = true;
@@ -236,13 +229,11 @@ function buildDeshiDhaba(
   );
   signFace.position.set(0, 4.65, platD / 2 + 0.45);
   dhaba.add(signFace);
-  // Mirror sign on back side too so visible from both village sides
   const signBack = signFace.clone();
   signBack.rotation.y = Math.PI;
   signBack.position.set(0, 4.65, platD / 2 + 0.25);
   dhaba.add(signBack);
 
-  // 3 Woven Charpais (Indian village cots)
   const makeCharpai = (lx: number, lz: number, rotY: number) => {
     const cot = new THREE.Group();
     cot.position.set(lx, 0.26, lz);
@@ -254,13 +245,12 @@ function buildDeshiDhaba(
     const ropeTop = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.05, 0.9), charpaiMat);
     ropeTop.position.y = 0.55;
     cot.add(ropeTop);
-    const legOffsets = [
+    for (const [ox, oz] of [
       [-0.95, -0.44],
       [0.95, -0.44],
       [-0.95, 0.44],
       [0.95, 0.44],
-    ];
-    for (const [ox, oz] of legOffsets) {
+    ]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.04, 0.52, 8), woodMat);
       leg.position.set(ox, 0.26, oz);
       leg.castShadow = true;
@@ -281,7 +271,6 @@ function buildDeshiDhaba(
   makeCharpai(0.4, 2.0, -0.05);
   makeCharpai(4.3, 1.5, 0.2);
 
-  // Glowing Clay Tandoor Oven with flickering ember fire
   const tandoorX = -4.2;
   const tandoorZ = -2.2;
   const tandoorGroup = new THREE.Group();
@@ -318,7 +307,6 @@ function buildDeshiDhaba(
     maxZ: cz + tandoorZ + 0.85,
   });
 
-  // Tea / Chai counter table + shiny brass kettle
   const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 0.95), woodMat);
   counter.position.set(2.2, 0.78, -2.5);
   counter.castShadow = true;
@@ -340,7 +328,6 @@ function buildDeshiDhaba(
   kettle.position.set(1.8, 1.31, -2.5);
   dhaba.add(kettle);
 
-  // Hanging warm lantern bulb
   const lanternCord = new THREE.Mesh(
     new THREE.CylinderGeometry(0.02, 0.02, 0.65, 6),
     new THREE.MeshStandardMaterial({ color: 0x222222 }),
@@ -356,6 +343,249 @@ function buildDeshiDhaba(
 
   buildings.push({ id: 'dhaba', x: cx, z: cz, w: platW, d: platD, label: 'DESHI DHABA', kind: 'dhaba' });
   return tandoorLight;
+}
+
+/** Build the DESHI PETROL PUMP landmark with canopy, pillars, dispenser islands & signboard. */
+function buildPetrolPump(
+  group: THREE.Group,
+  textures: TextureBundle,
+  physicsWorld: CANNON.World,
+  colliders: AABBCollider[],
+  raycastObstacles: THREE.Object3D[],
+  buildings: BuildingFootprint[],
+  cx: number,
+  cz: number,
+): void {
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: textures.concreteMap,
+    bumpMap: textures.concreteBump,
+    bumpScale: 0.025,
+    color: 0xa6a49d,
+    roughness: 0.86,
+  });
+  const blueMat = new THREE.MeshStandardMaterial({ color: 0x0f4c81, roughness: 0.48, metalness: 0.25 });
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5, metalness: 0.15 });
+  const pumpBodyMat = new THREE.MeshStandardMaterial({ color: 0xd9480f, roughness: 0.45, metalness: 0.35 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.35, metalness: 0.82 });
+
+  const padW = 14.5;
+  const padD = 10.5;
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(padW, 0.14, padD), concreteMat);
+  pad.position.set(cx, 0.07, cz);
+  pad.receiveShadow = true;
+  group.add(pad);
+
+  // Canopy roof
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(padW + 0.6, 0.65, padD + 0.6), blueMat);
+  canopy.position.set(cx, 5.2, cz);
+  canopy.castShadow = true;
+  canopy.receiveShadow = true;
+  group.add(canopy);
+  raycastObstacles.push(canopy);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(padW + 0.72, 0.24, padD + 0.72), yellowMat);
+  stripe.position.set(cx, 4.92, cz);
+  group.add(stripe);
+
+  // Front & back signboards
+  const signMat = new THREE.MeshStandardMaterial({
+    map: textures.petrolSignMap,
+    roughness: 0.4,
+    metalness: 0.1,
+  });
+  const signF = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 1.9), signMat);
+  signF.position.set(cx, 5.65, cz + padD / 2 + 0.36);
+  group.add(signF);
+  const signB = signF.clone();
+  signB.rotation.y = Math.PI;
+  signB.position.set(cx, 5.65, cz - padD / 2 - 0.36);
+  group.add(signB);
+  const signW = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.6), signMat);
+  signW.rotation.y = -Math.PI / 2;
+  signW.position.set(cx - padW / 2 - 0.36, 5.65, cz);
+  group.add(signW);
+
+  // 4 steel support pillars (collidable)
+  const pxOff = padW / 2 - 1.5;
+  const pzOff = padD / 2 - 1.4;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addStaticBox(
+        group,
+        physicsWorld,
+        colliders,
+        raycastObstacles,
+        0.55,
+        5.0,
+        0.55,
+        cx + sx * pxOff,
+        2.5,
+        cz + sz * pzOff,
+        metalMat,
+      );
+    }
+  }
+
+  // 2 Fuel Dispenser Islands
+  for (const iz of [-2.0, 2.0]) {
+    addStaticBox(
+      group,
+      physicsWorld,
+      colliders,
+      raycastObstacles,
+      1.2,
+      1.85,
+      2.6,
+      cx,
+      0.925,
+      cz + iz,
+      pumpBodyMat,
+    );
+    const screen = new THREE.Mesh(
+      new THREE.BoxGeometry(1.24, 0.42, 0.9),
+      new THREE.MeshBasicMaterial({ color: 0xe0f2fe }),
+    );
+    screen.position.set(cx, 1.45, cz + iz);
+    group.add(screen);
+  }
+
+  // Office kiosk behind pump
+  addStaticBox(
+    group,
+    physicsWorld,
+    colliders,
+    raycastObstacles,
+    4.6,
+    3.1,
+    3.4,
+    cx + 4.2,
+    1.55,
+    cz - 3.2,
+    concreteMat,
+  );
+
+  buildings.push({ id: 'petrol-pump', x: cx, z: cz, w: padW, d: padD, label: 'PUMP', kind: 'pump' });
+}
+
+/** Build tall iconic Indian concrete Water Tank (Paani ki Tanki) visible across the entire map. */
+function buildWaterTank(
+  group: THREE.Group,
+  textures: TextureBundle,
+  physicsWorld: CANNON.World,
+  colliders: AABBCollider[],
+  raycastObstacles: THREE.Object3D[],
+  buildings: BuildingFootprint[],
+  cx: number,
+  cz: number,
+): void {
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: textures.concreteMap,
+    bumpMap: textures.concreteBump,
+    bumpScale: 0.04,
+    color: 0xbcb8ae,
+    roughness: 0.88,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.65 });
+
+  // Base foundation
+  const base = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.35, 7.2), concreteMat);
+  base.position.set(cx, 0.175, cz);
+  base.receiveShadow = true;
+  group.add(base);
+
+  // 4 tall concrete legs
+  for (const sx of [-2.4, 2.4]) {
+    for (const sz of [-2.4, 2.4]) {
+      addStaticBox(
+        group,
+        physicsWorld,
+        colliders,
+        raycastObstacles,
+        0.78,
+        12.5,
+        0.78,
+        cx + sx,
+        6.25,
+        cz + sz,
+        concreteMat,
+      );
+    }
+  }
+
+  // Horizontal cross-braces
+  for (const hy of [4.2, 8.2]) {
+    const beam1 = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.42, 0.42), concreteMat);
+    beam1.position.set(cx, hy, cz - 2.4);
+    const beam2 = beam1.clone();
+    beam2.position.z = cz + 2.4;
+    const beam3 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 5.5), concreteMat);
+    beam3.position.set(cx - 2.4, hy, cz);
+    const beam4 = beam3.clone();
+    beam4.position.x = cx + 2.4;
+    group.add(beam1, beam2, beam3, beam4);
+  }
+
+  // Elevated concrete cylindrical tank
+  const tankLower = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 3.0, 2.0, 18), concreteMat);
+  tankLower.position.set(cx, 12.6, cz);
+  tankLower.castShadow = true;
+  group.add(tankLower);
+
+  const tankBody = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.4, 3.8, 18), concreteMat);
+  tankBody.position.set(cx, 15.5, cz);
+  tankBody.castShadow = true;
+  group.add(tankBody);
+  raycastObstacles.push(tankBody);
+
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(4.58, 4.58, 0.65, 18), trimMat);
+  band.position.set(cx, 15.6, cz);
+  group.add(band);
+
+  const dome = new THREE.Mesh(new THREE.ConeGeometry(4.7, 1.8, 18), concreteMat);
+  dome.position.set(cx, 18.3, cz);
+  group.add(dome);
+
+  buildings.push({ id: 'water-tank', x: cx, z: cz, w: 7.4, d: 7.4, label: 'TANKI', kind: 'tank' });
+}
+
+/** Build golden Sarso / Wheat Khet (Farmland) patches with mud bund borders. */
+function buildKhetField(
+  id: string,
+  group: THREE.Group,
+  textures: TextureBundle,
+  buildings: BuildingFootprint[],
+  cx: number,
+  cz: number,
+  w: number,
+  d: number,
+): void {
+  const mat = new THREE.MeshStandardMaterial({
+    map: textures.khetMap,
+    color: 0xd9c77e,
+    roughness: 0.96,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const plot = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+  plot.rotation.x = -Math.PI / 2;
+  plot.position.set(cx, 0.05, cz);
+  plot.receiveShadow = true;
+  group.add(plot);
+
+  const bundMat = new THREE.MeshStandardMaterial({ color: 0x7c5c36, roughness: 0.98 });
+  const makeBund = (bw: number, bd: number, x: number, z: number) => {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.28, bd), bundMat);
+    b.position.set(x, 0.14, z);
+    b.receiveShadow = true;
+    group.add(b);
+  };
+  makeBund(w, 0.45, cx, cz - d / 2);
+  makeBund(w, 0.45, cx, cz + d / 2);
+  makeBund(0.45, d, cx - w / 2, cz);
+  makeBund(0.45, d, cx + w / 2, cz);
+
+  buildings.push({ id, x: cx, z: cz, w, d, kind: 'farm' });
 }
 
 /** Build a walkable Indian Brick House (Pakka Eent ka Ghar) with framed doorways & climbable exterior stairs to rooftop. */
@@ -404,21 +634,17 @@ function buildDeshiHouse(
     roughness: 0.85,
   });
 
-  // Ground floor slab slightly raised so zero Z-fighting
   const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, d), concreteMat);
   floor.position.set(cx, 0.06, cz);
   floor.receiveShadow = true;
   group.add(floor);
 
-  // Front & Back walls with centered framed doorways (walk right through!)
   const sideSegW = (w - doorW) / 2;
   for (const sign of [-1, 1]) {
     const wz = cz + sign * (d / 2 - thick / 2);
     addStaticBox(group, physicsWorld, colliders, raycastObstacles, sideSegW, wallH, thick, cx - w / 2 + sideSegW / 2, wallH / 2, wz, wallMat);
     addStaticBox(group, physicsWorld, colliders, raycastObstacles, sideSegW, wallH, thick, cx + w / 2 - sideSegW / 2, wallH / 2, wz, wallMat);
-    // Lintel above doorway
     addStaticBox(group, physicsWorld, colliders, raycastObstacles, doorW, wallH - doorH, thick, cx, doorH + (wallH - doorH) / 2, wz, trimMat);
-    // Solid doorway jamb trim accents
     const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.18, doorH, thick + 0.08), trimMat);
     jambL.position.set(cx - doorW / 2 + 0.05, doorH / 2, wz);
     group.add(jambL);
@@ -427,27 +653,44 @@ function buildDeshiHouse(
     group.add(jambR);
   }
 
-  // Left & Right solid walls with recessed dark window frame accent
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, thick, wallH, d - thick * 2, cx - w / 2 + thick / 2, wallH / 2, cz, wallMat);
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, thick, wallH, d - thick * 2, cx + w / 2 - thick / 2, wallH / 2, cz, wallMat);
 
-  // Concrete rooftop slab (walkable!)
+  // Framed wooden Khidkiyan (windows) with dark glass panes & iron grill bars on side walls
+  const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x4b2e1a, roughness: 0.78 });
+  const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x162433, roughness: 0.2, metalness: 0.65 });
+  const grillMat = new THREE.MeshStandardMaterial({ color: 0x202428, roughness: 0.4, metalness: 0.85 });
+  for (const side of [-1, 1]) {
+    const wx = cx + side * (w / 2 + 0.02);
+    for (const wzOff of [-d * 0.22, d * 0.22]) {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.18, 1.48), winFrameMat);
+      frame.position.set(wx, 2.05, cz + wzOff);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.96, 1.24), winGlassMat);
+      pane.position.set(wx, 2.05, cz + wzOff);
+      const barH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 1.26), grillMat);
+      barH.position.set(wx, 2.05, cz + wzOff);
+      const barV1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.98, 0.04), grillMat);
+      barV1.position.set(wx, 2.05, cz + wzOff - 0.3);
+      const barV2 = barV1.clone();
+      barV2.position.z = cz + wzOff + 0.3;
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 1.6), concreteMat);
+      sill.position.set(wx, 1.44, cz + wzOff);
+      group.add(frame, pane, barH, barV1, barV2, sill);
+    }
+  }
+
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, w + 0.35, 0.28, d + 0.35, cx, roofY + 0.14, cz, concreteMat, {
     walkable: true,
   });
 
-  // Rooftop parapet walls (with gap on stair side so player can climb onto roof cleanly!)
   const paraH = 1.05;
   const paraY = roofY + 0.28 + paraH / 2;
-  // Front & back parapets
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, w, paraH, 0.3, cx, paraY, cz + d / 2 - 0.15, trimMat);
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, w, paraH, 0.3, cx, paraY, cz - d / 2 + 0.15, trimMat);
-  // Opposite parapet closed; stair-side parapet half-open for entry
   const closedSign = stairSide === 'east' ? -1 : 1;
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, 0.3, paraH, d - 0.6, cx + closedSign * (w / 2 - 0.15), paraY, cz, trimMat);
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, 0.3, paraH, d * 0.45, cx - closedSign * (w / 2 - 0.15), paraY, cz - d * 0.22, trimMat);
 
-  // Climbable Exterior Stairs (Seedhiyan) leading up to rooftop!
   const stairW = 1.95;
   const stairLen = 6.4;
   const sx = stairSide === 'east' ? cx + w / 2 + stairW / 2 + 0.05 : cx - w / 2 - stairW / 2 - 0.05;
@@ -466,12 +709,10 @@ function buildDeshiHouse(
     group.add(stepMesh);
     raycastObstacles.push(stepMesh);
   }
-  // Stair landing platform at top connecting seamlessly onto roof
   addStaticBox(group, physicsWorld, colliders, raycastObstacles, stairW + 0.1, 0.28, 2.4, sx, roofY + 0.14, szEnd + 1.1, concreteMat, {
     walkable: true,
   });
 
-  // Register smooth ramp height for player & bots walking up/down the seedhiyan!
   stairRamps.push({
     minX: sx - stairW / 2 - 0.25,
     maxX: sx + stairW / 2 + 0.25,
@@ -486,6 +727,69 @@ function buildDeshiHouse(
   buildings.push({ id, x: cx, z: cz, w, d, kind: 'house' });
 }
 
+function buildLootMesh(kind: LootKind): THREE.Group {
+  const g = new THREE.Group();
+  if (kind === 'medkit') {
+    g.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.36, 0.46),
+        new THREE.MeshStandardMaterial({ color: 0xecfdf5, roughness: 0.35, emissive: 0x059669, emissiveIntensity: 0.28 }),
+      ),
+      new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.48), new THREE.MeshBasicMaterial({ color: 0xdc2626 })),
+      new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.48), new THREE.MeshBasicMaterial({ color: 0xdc2626 })),
+    );
+  } else if (kind === 'bandage') {
+    g.add(
+      new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.24, 0.34, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65, emissive: 0x10b981, emissiveIntensity: 0.18 }),
+      ),
+    );
+  } else if (kind === 'energy') {
+    const can = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.16, 0.48, 12),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.25, metalness: 0.65, emissive: 0x0284c7, emissiveIntensity: 0.35 }),
+    );
+    g.add(can);
+  } else if (kind === 'ammo') {
+    g.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(0.58, 0.32, 0.38),
+        new THREE.MeshStandardMaterial({ color: 0x3f4f2f, roughness: 0.45, metalness: 0.4, emissive: 0xb45309, emissiveIntensity: 0.2 }),
+      ),
+      new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.07, 0.4), new THREE.MeshBasicMaterial({ color: 0xfbbf24 })),
+    );
+  } else if (kind === 'helmet1' || kind === 'helmet2' || kind === 'helmet3') {
+    const color = kind === 'helmet3' ? 0x18181b : kind === 'helmet2' ? 0x2f435a : 0x5d6448;
+    const glow = kind === 'helmet3' ? 0xf59e0b : kind === 'helmet2' ? 0x38bdf8 : 0x84cc16;
+    const helm = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.55, emissive: glow, emissiveIntensity: 0.28 }),
+    );
+    g.add(helm);
+  } else if (kind === 'vest1' || kind === 'vest2' || kind === 'vest3') {
+    const color = kind === 'vest3' ? 0x1c1917 : kind === 'vest2' ? 0x334155 : 0x57534e;
+    const glow = kind === 'vest3' ? 0xf59e0b : kind === 'vest2' ? 0x38bdf8 : 0x84cc16;
+    g.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.58, 0.28),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.4, emissive: glow, emissiveIntensity: 0.26 }),
+      ),
+    );
+  } else {
+    // Weapon Pickup Crate (AWM / Katta / M416)
+    const glow = kind === 'awm' ? 0x22c55e : kind === 'katta' ? 0xef4444 : 0x3b82f6;
+    g.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.26, 0.32),
+        new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.3, metalness: 0.78, emissive: glow, emissiveIntensity: 0.45 }),
+      ),
+      new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.08, 0.34), new THREE.MeshBasicMaterial({ color: glow })),
+    );
+  }
+  return g;
+}
+
 export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
   const group = new THREE.Group();
   const physicsWorld = new CANNON.World({
@@ -496,7 +800,6 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
   const raycastObstacles: THREE.Object3D[] = [];
   const buildings: BuildingFootprint[] = [];
 
-  // Ground physics plane
   const groundBody = new CANNON.Body({
     mass: 0,
     shape: new CANNON.Plane(),
@@ -504,20 +807,17 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
   groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
   physicsWorld.addBody(groundBody);
 
-  // 1. Sunset/Golden-Hour Sky Dome
+  // 1. Golden-Hour Sky Dome
   group.add(createSkyDome());
 
-  // 2. Extended Rolling Terrain (280x280m, zero void wall!)
+  // 2. Extended Rolling Terrain (320x320m)
   const terrainGeo = new THREE.PlaneGeometry(WORLD_TERRAIN_SIZE, WORLD_TERRAIN_SIZE, 64, 64);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < posAttr.count; i++) {
-    const vx = posAttr.getX(i);
-    const vz = posAttr.getZ(i);
-    posAttr.setY(i, groundHeightAt(vx, vz));
+    posAttr.setY(i, groundHeightAt(posAttr.getX(i), posAttr.getZ(i)));
   }
   terrainGeo.computeVertexNormals();
-
   const terrainMat = new THREE.MeshStandardMaterial({
     map: textures.grassMap,
     bumpMap: textures.grassBump,
@@ -531,7 +831,7 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // 3. Kacchi Mitti ki Sadak (offset >= 0.03 above grass to prevent Z-fighting)
+  // 3. Extended Kacchi Mitti ki Sadak (main village crossroad)
   const roadMat = new THREE.MeshStandardMaterial({
     map: textures.dirtMap,
     bumpMap: textures.dirtBump,
@@ -542,38 +842,33 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 108), roadMat);
+  const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 134), roadMat);
   roadNS.rotation.x = -Math.PI / 2;
   roadNS.position.set(0, 0.04, 0);
   roadNS.receiveShadow = true;
   group.add(roadNS);
 
-  const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(108, 6.8), roadMat);
+  const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 134), roadMat);
   roadEW.rotation.x = -Math.PI / 2;
-  roadEW.rotation.z = 0;
+  roadEW.rotation.z = Math.PI / 2;
   roadEW.position.set(0, 0.045, 4);
   roadEW.receiveShadow = true;
   group.add(roadEW);
 
-  // 4. Hero DESHI DHABA (facing player spawn along the main kacchi sadak!)
-  const tandoorLight = buildDeshiDhaba(
-    group,
-    textures,
-    physicsWorld,
-    colliders,
-    raycastObstacles,
-    buildings,
-    0,
-    -15,
-  );
+  // 4. Hero Landmarks: DESHI DHABA, Petrol Pump, Water Tank & Golden Sarso Khet
+  const tandoorLight = buildDeshiDhaba(group, textures, physicsWorld, colliders, raycastObstacles, buildings, 0, -15);
+  buildPetrolPump(group, textures, physicsWorld, colliders, raycastObstacles, buildings, 34, -2);
+  buildWaterTank(group, textures, physicsWorld, colliders, raycastObstacles, buildings, -36, -4);
+  buildKhetField('khet-sw', group, textures, buildings, -42, 34, 24, 18);
+  buildKhetField('khet-ne', group, textures, buildings, 42, -34, 24, 18);
 
   // 5. Four Pakke Eent ke Ghar with walkable interiors & rooftop seedhiyan
-  buildDeshiHouse('house-nw', group, textures, physicsWorld, colliders, stairRamps, raycastObstacles, buildings, -24, -14, 11, 9, false, 'east');
-  buildDeshiHouse('house-ne', group, textures, physicsWorld, colliders, stairRamps, raycastObstacles, buildings, 24, -16, 10.5, 8.8, true, 'west');
+  buildDeshiHouse('house-nw', group, textures, physicsWorld, colliders, stairRamps, raycastObstacles, buildings, -24, -18, 11, 9, false, 'east');
+  buildDeshiHouse('house-ne', group, textures, physicsWorld, colliders, stairRamps, raycastObstacles, buildings, 24, -20, 10.5, 8.8, true, 'west');
   buildDeshiHouse('house-sw', group, textures, physicsWorld, colliders, stairRamps, raycastObstacles, buildings, -22, 22, 10.2, 8.5, true, 'east');
   buildDeshiHouse('house-se', group, textures, physicsWorld, colliders, stairRamps, raycastObstacles, buildings, 23, 21, 11.2, 9.2, false, 'west');
 
-  // 6. Village Boundary Walls, Supply Crates, Hay Bales & Oil Drums (cover every 8-12m)
+  // 6. Tactical Brick Cover Walls, Supply Crates, Oil Drums & Hay Bales
   const brickMat = new THREE.MeshStandardMaterial({
     map: textures.brickMap,
     bumpMap: textures.brickBump,
@@ -588,26 +883,18 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
     color: 0xffffff,
     roughness: 0.78,
   });
-  const drumMat = new THREE.MeshStandardMaterial({
-    color: 0x9e3422,
-    roughness: 0.42,
-    metalness: 0.65,
-  });
-  const hayMat = new THREE.MeshStandardMaterial({
-    color: 0xc29e4c,
-    roughness: 0.96,
-  });
+  const drumMat = new THREE.MeshStandardMaterial({ color: 0x9e3422, roughness: 0.42, metalness: 0.65 });
+  const hayMat = new THREE.MeshStandardMaterial({ color: 0xc29e4c, roughness: 0.96 });
 
-  // Low tactical brick cover walls
   const walls: [number, number, number, number][] = [
-    [-11, -2, 5.2, 0.45],
-    [11, -2, 5.2, 0.45],
-    [-10, 14, 0.45, 5.0],
-    [10, 14, 0.45, 5.0],
-    [0, 32, 8.4, 0.5],
-    [-2, -33, 7.6, 0.5],
-    [-34, 4, 0.5, 6.2],
-    [34, 4, 0.5, 6.2],
+    [-11.5, -2, 5.2, 0.45],
+    [11.5, -2, 5.2, 0.45],
+    [-11, 15, 0.45, 5.0],
+    [11, 15, 0.45, 5.0],
+    [0, 34, 8.4, 0.5],
+    [-2, -36, 7.6, 0.5],
+    [-46, 12, 0.5, 6.4],
+    [48, 12, 0.5, 6.4],
   ];
   for (let i = 0; i < walls.length; i++) {
     const [wx, wz, ww, wd] = walls[i];
@@ -615,20 +902,20 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
     buildings.push({ id: `wall-${i}`, x: wx, z: wz, w: ww, d: wd, kind: 'wall' });
   }
 
-  // Wooden supply crates & hay bale clusters
   const cratePositions: [number, number, number][] = [
     [-7.5, 0.65, -7.2],
     [7.8, 0.65, -6.5],
-    [-12.5, 0.65, 9.2],
-    [12.8, 0.65, 10.5],
-    [-16.2, 0.65, -26.5],
-    [16.5, 0.65, -25.2],
-    [5.4, 0.65, 22.8],
-    [-6.2, 0.65, 26.2],
+    [-13.5, 0.65, 9.2],
+    [13.8, 0.65, 10.5],
+    [-16.2, 0.65, -28.5],
+    [16.5, 0.65, -28.2],
+    [6.4, 0.65, 24.8],
+    [-6.2, 0.65, 28.2],
   ];
+  const crateMeshes: THREE.Mesh[] = [];
   for (const [cx, cy, cz] of cratePositions) {
-    addStaticBox(group, physicsWorld, colliders, raycastObstacles, 1.3, 1.3, 1.3, cx, cy, cz, crateMat);
-    // Oil drum beside some crates
+    const crateMesh = addStaticBox(group, physicsWorld, colliders, raycastObstacles, 1.3, 1.3, 1.3, cx, cy, cz, crateMat);
+    crateMeshes.push(crateMesh);
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.05, 12), drumMat);
     drum.position.set(cx + 1.05, 0.525, cz + 0.3);
     drum.castShadow = true;
@@ -636,16 +923,14 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
     group.add(drum);
   }
 
-  // Stacked hay bales near outer farms
-  const haySpots: [number, number][] = [
-    [-33, -24],
-    [33, -26],
-    [-32, 32],
-    [32, 30],
-    [-14, 34],
-    [14, -34],
-  ];
-  for (const [hx, hz] of haySpots) {
+  for (const [hx, hz] of [
+    [-34, -28],
+    [34, -24],
+    [-30, 36],
+    [32, 32],
+    [-14, 38],
+    [14, -38],
+  ]) {
     const bale = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.4, 12), hayMat);
     bale.rotation.z = Math.PI / 2;
     bale.position.set(hx, 0.9, hz);
@@ -654,21 +939,23 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
     group.add(bale);
   }
 
-  // 7. Dense 3D Neem/Banyan Trees via InstancedMesh (high detail, zero draw-call bloat!)
+  // 7. Dense 3D Neem / Aam Trees via InstancedMesh
   const treeCoords: [number, number, number][] = [];
-  for (let i = 0; i < 64; i++) {
-    const angle = (i / 64) * Math.PI * 2 + (i % 3) * 0.08;
-    const ring = i < 20 ? 41 + (i % 4) * 5 : i < 42 ? 58 + (i % 5) * 4 : 74 + (i % 6) * 5;
+  for (let i = 0; i < 72; i++) {
+    const angle = (i / 72) * Math.PI * 2 + (i % 3) * 0.08;
+    const ring = i < 22 ? 48 + (i % 4) * 5 : i < 46 ? 64 + (i % 5) * 4 : 82 + (i % 6) * 5;
     const tx = Math.cos(angle) * ring;
     const tz = Math.sin(angle) * ring;
-    // Keep north/south road corridors open
-    if (Math.abs(tx) < 5.5 && Math.abs(tz) < 52) continue;
-    if (Math.abs(tz - 4) < 5.5 && Math.abs(tx) < 52) continue;
+    if (Math.abs(tx) < 6.0 && Math.abs(tz) < 68) continue;
+    if (Math.abs(tz - 4) < 6.0 && Math.abs(tx) < 68) continue;
+    if (Math.hypot(tx - 34, tz + 2) < 11) continue;
+    if (Math.hypot(tx + 36, tz + 4) < 9) continue;
+    if (Math.hypot(tx + 42, tz - 34) < 14) continue;
+    if (Math.hypot(tx - 42, tz + 34) < 14) continue;
     const scale = 0.85 + ((i * 37) % 100) / 260;
     treeCoords.push([tx, tz, scale]);
   }
-  // Inner village shade trees
-  treeCoords.push([-14, -26, 1.15], [14, -27, 1.1], [-15, 3, 0.95], [15, 5, 1.0], [-36, -6, 1.2], [36, -5, 1.1]);
+  treeCoords.push([-14, -28, 1.15], [14, -29, 1.1], [-16, 4, 0.95], [17, 6, 1.0]);
 
   const count = treeCoords.length;
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.48, 4.6, 8);
@@ -720,7 +1007,7 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
     colorTmp.offsetHSL(0.01, 0.02, 0.04);
     upperInst.setColorAt(i, colorTmp);
 
-    if (ringCheck(tx, tz)) {
+    if (Math.hypot(tx, tz) < 78) {
       colliders.push({
         minX: tx - 0.55,
         maxX: tx + 0.55,
@@ -741,17 +1028,16 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
   upperInst.computeBoundingSphere();
   group.add(trunksInst, crownsInst, upperInst);
 
-  // 8. Natural perimeter rock boulders so horizon has grounded framing
-  const rockGeo = new THREE.DodecahedronGeometry(2.2, 0);
+  // 8. Perimeter rock boulders
+  const rockGeo = new THREE.DodecahedronGeometry(2.4, 0);
   const rockMat = new THREE.MeshStandardMaterial({ color: 0x73695e, roughness: 0.94 });
-  const rocksInst = new THREE.InstancedMesh(rockGeo, rockMat, 26);
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + 0.14;
-    const rad = 76 + (i % 3) * 8;
+  const rocksInst = new THREE.InstancedMesh(rockGeo, rockMat, 30);
+  for (let i = 0; i < 30; i++) {
+    const a = (i / 30) * Math.PI * 2 + 0.14;
+    const rad = 88 + (i % 3) * 9;
     const rx = Math.cos(a) * rad;
     const rz = Math.sin(a) * rad;
-    const ry = groundHeightAt(rx, rz);
-    dummy.position.set(rx, ry + 0.5, rz);
+    dummy.position.set(rx, groundHeightAt(rx, rz) + 0.5, rz);
     dummy.rotation.set(i * 0.4, i * 0.9, i * 0.2);
     dummy.scale.set(1.2 + (i % 4) * 0.4, 0.8 + (i % 3) * 0.35, 1.1 + (i % 3) * 0.3);
     dummy.updateMatrix();
@@ -761,57 +1047,57 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
   rocksInst.computeBoundingSphere();
   group.add(rocksInst);
 
-  // 9. Loot Pickups (Medkit +40 HP & 7.62mm Ammo +60)
-  const lootDefs: [number, number, 'medkit' | 'ammo'][] = [
-    [0, -10.2, 'medkit'],
-    [-24, -14, 'ammo'],
-    [24, -16, 'medkit'],
-    [-22, 22, 'medkit'],
-    [23, 21, 'ammo'],
-    [8.2, 6.2, 'ammo'],
-    [-8.5, 18.2, 'medkit'],
-    [0, 26.5, 'ammo'],
+  // 9. Diverse Battle Royale Loot Pickups (Guns, L1-L3 Armor, Heals & Ammo!)
+  const lootDefs: [number, number, number, LootKind][] = [
+    // Deshi Dhaba courtyard
+    [-2.5, 0, -9.2, 'medkit'],
+    [2.8, 0, -9.2, 'helmet2'],
+    [0, 0.26, -13.0, 'vest2'],
+    // Near spawn kacchi road
+    [5.6, 0, 14.5, 'katta'],
+    [-5.8, 0, 14.5, 'energy'],
+    // House NW (interior + rooftop AWM!)
+    [-24, 0, -18, 'ammo'],
+    [-24, 4.13, -18, 'awm'],
+    // House NE (interior + rooftop L3 vest!)
+    [24, 0, -20, 'medkit'],
+    [24, 4.13, -20, 'vest3'],
+    // House SW
+    [-22, 0, 22, 'helmet3'],
+    [-22, 4.13, 22, 'bandage'],
+    // House SE
+    [23, 0, 21, 'ammo'],
+    [23, 4.13, 21, 'm416'],
+    // Petrol Pump
+    [31, 0, -2, 'energy'],
+    [37, 0, 1, 'helmet1'],
+    // Water Tank
+    [-36, 0, -4, 'awm'],
+    // Khet & roads
+    [-38, 0, 30, 'bandage'],
+    [38, 0, -30, 'vest1'],
+    [0, 0, 28, 'ammo'],
   ];
   const lootItems: LootItemData[] = [];
   const lootMeshes: THREE.Group[] = [];
 
-  lootDefs.forEach(([lx, lz, kind], id) => {
-    const y = groundHeightAt(lx, lz);
+  lootDefs.forEach(([lx, lyOffset, lz, kind], id) => {
+    const y = groundHeightAt(lx, lz) + lyOffset;
     lootItems.push({ id, kind, x: lx, y, z: lz, collected: false, respawnTimer: 0 });
-    const lGroup = new THREE.Group();
-    lGroup.position.set(lx, y + 0.35, lz);
-    if (kind === 'medkit') {
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.62, 0.36, 0.46),
-        new THREE.MeshStandardMaterial({ color: 0xecfdf5, roughness: 0.4, emissive: 0x059669, emissiveIntensity: 0.25 }),
-      );
-      lGroup.add(box);
-      const cross1 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.28, 0.08, 0.48),
-        new THREE.MeshBasicMaterial({ color: 0xdc2626 }),
-      );
-      const cross2 = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.28, 0.48),
-        new THREE.MeshBasicMaterial({ color: 0xdc2626 }),
-      );
-      lGroup.add(cross1, cross2);
-    } else {
-      const ammoBox = new THREE.Mesh(
-        new THREE.BoxGeometry(0.58, 0.32, 0.38),
-        new THREE.MeshStandardMaterial({ color: 0x3f4f2f, roughness: 0.45, metalness: 0.4, emissive: 0xb45309, emissiveIntensity: 0.22 }),
-      );
-      lGroup.add(ammoBox);
-      const band = new THREE.Mesh(
-        new THREE.BoxGeometry(0.6, 0.07, 0.4),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
-      );
-      lGroup.add(band);
-    }
+    const lGroup = buildLootMesh(kind);
+    lGroup.position.set(lx, y + 0.42, lz);
     group.add(lGroup);
     lootMeshes.push(lGroup);
   });
 
-  // 10. Glowing Realistic Blue Zone Wall (custom animated energy shader)
+  // 10. Parked Vehicle Spawns (Red Deshi Thar, Green-Yellow Auto-Rickshaw & GLB Deshi Truck!)
+  const vehicleSpawns: VehicleSpawnDef[] = [
+    { kind: 'thar', x: 8.6, z: 9.8, yaw: -Math.PI * 0.65 },
+    { kind: 'auto', x: -8.8, z: 11.2, yaw: Math.PI * 0.4 },
+    { kind: 'truck', x: 24.0, z: 0.2, yaw: -Math.PI * 0.55 },
+  ];
+
+  // 11. Glowing Realistic Blue Zone Wall
   const blueZoneMaterial = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -846,24 +1132,19 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
       }
     `,
   });
-  const blueZoneMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(1, 1, 34, 64, 1, true),
-    blueZoneMaterial,
-  );
-  blueZoneMesh.position.y = 17;
+  const blueZoneMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 38, 64, 1, true), blueZoneMaterial);
+  blueZoneMesh.position.y = 19;
   blueZoneMesh.renderOrder = 5;
   group.add(blueZoneMesh);
 
-  // Next Safe Zone dashed white ground ring
   const ringPoints: THREE.Vector3[] = [];
   for (let i = 0; i < 64; i++) {
     const a = (i / 64) * Math.PI * 2;
-    ringPoints.push(new THREE.Vector3(Math.cos(a), 0.22, Math.sin(a)));
+    ringPoints.push(new THREE.Vector3(Math.cos(a), 0.24, Math.sin(a)));
   }
-  const ringGeo = new THREE.BufferGeometry().setFromPoints(ringPoints);
   const safeZoneRing = new THREE.LineLoop(
-    ringGeo,
-    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 }),
+    new THREE.BufferGeometry().setFromPoints(ringPoints),
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }),
   );
   group.add(safeZoneRing);
 
@@ -876,15 +1157,15 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
     buildings,
     lootItems,
     lootMeshes,
+    crateMeshes,
+    vehicleSpawns,
     blueZoneMesh,
     blueZoneMaterial,
     safeZoneRing,
     tandoorLight,
     updateWorldEffects(time, dt) {
       blueZoneMaterial.uniforms.uTime.value = time;
-      // Subtle realistic tandoor fire flicker
       tandoorLight.intensity = 3.6 + Math.sin(time * 9.5) * 0.45 + Math.cos(time * 15.2) * 0.25;
-      // Rotate pickups & respawn
       for (let i = 0; i < lootItems.length; i++) {
         const item = lootItems[i];
         const m = lootMeshes[i];
@@ -897,12 +1178,12 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
           }
         } else {
           m.rotation.y += dt * 1.45;
-          m.position.y = item.y + 0.38 + Math.sin(time * 2.8 + i) * 0.08;
+          m.position.y = item.y + 0.42 + Math.sin(time * 2.8 + i) * 0.08;
         }
       }
     },
     updateZoneVisuals(cx, cz, r, tcx, tcz, tr) {
-      blueZoneMesh.position.set(cx, 17, cz);
+      blueZoneMesh.position.set(cx, 19, cz);
       blueZoneMesh.scale.set(Math.max(1.5, r), 1, Math.max(1.5, r));
       safeZoneRing.position.set(tcx, 0, tcz);
       safeZoneRing.scale.set(Math.max(1.5, tr), 1, Math.max(1.5, tr));
@@ -918,8 +1199,4 @@ export function buildDeshiWorld(textures: TextureBundle): DeshiWorldHandle {
       });
     },
   };
-}
-
-function ringCheck(x: number, z: number): boolean {
-  return Math.hypot(x, z) < 70;
 }

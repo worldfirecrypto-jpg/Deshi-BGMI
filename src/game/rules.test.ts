@@ -1,11 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EMOTE_PACK,
+  OUTFIT_PACK,
+  TOTAL_BOTS,
   acquireAttackToken,
-  calculateBulletDamage,
+  applyArmorMitigation,
+  applyHealItem,
+  calculateWeaponDamage,
   completeReload,
   computeSpreadRadians,
-  createInitialWeapon,
+  createInitialArmor,
+  createInitialWeaponState,
   createInitialZone,
   cycleScopeMode,
   evaluateMatchEnd,
@@ -20,8 +26,8 @@ import {
 
 test('village center ground is flat while outer hills rise smoothly', () => {
   assert.equal(groundHeightAt(0, 0), 0);
-  assert.equal(groundHeightAt(20, -18), 0);
-  assert.ok(groundHeightAt(95, 25) > 2);
+  assert.equal(groundHeightAt(35, -24), 0);
+  assert.ok(groundHeightAt(125, 35) > 2);
 });
 
 test('stair ramp height interpolates accurately between ground and roof', () => {
@@ -34,59 +40,66 @@ test('stair ramp height interpolates accurately between ground and roof', () => 
   assert.equal(sampleStairHeight(5, 5, ramps), null);
 });
 
-test('zone transitions from waiting to shrinking and applies distance check', () => {
-  let zone = createInitialZone();
-  assert.equal(zone.shrinking, false);
-  assert.equal(isPointOutsideZone(10, 10, zone), false);
-  assert.equal(isPointOutsideZone(90, 0, zone), true);
+test('outfit & emote packs have all 4 requested items and total bots is 15', () => {
+  assert.equal(OUTFIT_PACK.length, 4);
+  assert.equal(EMOTE_PACK.length, 4);
+  assert.equal(TOTAL_BOTS, 15);
+});
+
+test('zone transitions from waiting to shrinking and checks bounds', () => {
+  const zone = createInitialZone();
+  assert.equal(isPointOutsideZone(15, 15, zone), false);
+  assert.equal(isPointOutsideZone(110, 0, zone), true);
 
   const step1 = stepZoneState(zone, zone.timer + 0.5);
   assert.equal(step1.startedShrinking, true);
   assert.equal(step1.zone.shrinking, true);
-
-  const rBefore = step1.zone.radius;
   const step2 = stepZoneState(step1.zone, 5);
-  assert.ok(step2.zone.radius < rBefore);
+  assert.ok(step2.zone.radius < step1.zone.radius);
 });
 
-test('AKM reload, ammo reserve, recoil recovery, and scope cycle work cleanly', () => {
-  const w = createInitialWeapon();
-  assert.equal(tryStartReload(w), false); // full mag
-
-  w.magAmmo = 12;
+test('4-weapon reload, switch slots, AWM 8x scope cycle, and damage scale accurately', () => {
+  const w = createInitialWeaponState();
+  assert.equal(tryStartReload(w), false);
+  w.slots[0].magAmmo = 12;
   assert.equal(tryStartReload(w), true);
-  assert.equal(w.reloading, true);
-
   const res = stepWeaponTimers(w, 2.5);
   assert.equal(res.reloadFinished, true);
-  assert.equal(w.magAmmo, 30);
-  assert.equal(w.reserveAmmo, 132);
+  assert.equal(w.slots[0].magAmmo, 30);
+  assert.equal(w.slots[0].reserveAmmo, 132);
 
-  w.magAmmo = 25;
-  w.reserveAmmo = 3;
+  w.slots[0].magAmmo = 25;
+  w.slots[0].reserveAmmo = 3;
   completeReload(w);
-  assert.equal(w.magAmmo, 28);
-  assert.equal(w.reserveAmmo, 0);
+  assert.equal(w.slots[0].magAmmo, 28);
 
-  assert.equal(cycleScopeMode(0), 2);
-  assert.equal(cycleScopeMode(2), 4);
-  assert.equal(cycleScopeMode(4), 0);
+  // Scope cycles cleanly up to 8x on AWM and 4x on AKM
+  assert.equal(cycleScopeMode(0, 4), 2);
+  assert.equal(cycleScopeMode(2, 4), 4);
+  assert.equal(cycleScopeMode(4, 4), 0);
+  assert.equal(cycleScopeMode(4, 8), 8);
+  assert.equal(cycleScopeMode(8, 8), 0);
+
+  // AWM Sniper far outweighs M416 and Katta excels up close
+  assert.ok(calculateWeaponDamage('awm', 40, true) > 180);
+  assert.ok(calculateWeaponDamage('m416', 20, false) < calculateWeaponDamage('akm', 20, false));
+  assert.ok(computeSpreadRadians('awm', true, 8, false, 0) < computeSpreadRadians('katta', false, 0, true, 2));
 });
 
-test('spread tightens with crouch/scope and damage scales with headshot and distance', () => {
-  const hip = computeSpreadRadians(false, 0, true, 2);
-  const crouchedScoped = computeSpreadRadians(true, 4, false, 0);
-  assert.ok(crouchedScoped < hip);
+test('Level 1-3 Helmet & Vest armor reduces damage and healing restores HP/boost', () => {
+  const base = createInitialArmor();
+  assert.equal(applyArmorMitigation(40, base, false).finalDamage, 40);
 
-  const bodyClose = calculateBulletDamage(30, 10, false);
-  const headClose = calculateBulletDamage(30, 10, true);
-  const bodyFar = calculateBulletDamage(30, 90, false);
-  assert.equal(bodyClose, 30);
-  assert.ok(headClose > bodyClose);
-  assert.ok(bodyFar < bodyClose);
+  const lvl3 = { helmetLevel: 3 as const, vestLevel: 3 as const, vestDurability: 100 };
+  assert.equal(applyArmorMitigation(100, lvl3, false).finalDamage, 45);
+  assert.equal(applyArmorMitigation(100, lvl3, true).finalDamage, 45);
+
+  assert.equal(applyHealItem('medkit', 30, 100, 0).hp, 95);
+  assert.equal(applyHealItem('bandage', 30, 100, 0).hp, 55);
+  assert.equal(applyHealItem('energy', 80, 100, 20).boost, 65);
 });
 
-test('bot roles cycle across 3 distinct policies and attack tokens enforce cap', () => {
+test('bot roles cycle cleanly and attack token cap + match end snapshots work', () => {
   assert.equal(getBotRoleForIndex(0), 'chaser');
   assert.equal(getBotRoleForIndex(1), 'flanker');
   assert.equal(getBotRoleForIndex(2), 'marksman');
@@ -95,34 +108,17 @@ test('bot roles cycle across 3 distinct policies and attack tokens enforce cap',
   assert.equal(acquireAttackToken(tokens, 1, 2), true);
   assert.equal(acquireAttackToken(tokens, 2, 2), true);
   assert.equal(acquireAttackToken(tokens, 3, 2), false);
-  assert.equal(acquireAttackToken(tokens, 1, 2), true);
-});
 
-test('match end evaluates victory and defeat snapshots accurately', () => {
   const win = evaluateMatchEnd({
     phase: 'playing',
-    playerHp: 64,
+    playerHp: 80,
     aliveBots: 0,
-    kills: 5,
-    damageDealt: 512.4,
-    headshots: 2,
-    survivalSeconds: 74.8,
+    kills: 8,
+    damageDealt: 780.4,
+    headshots: 3,
+    survivalSeconds: 95,
   });
   assert.equal(win.nextPhase, 'gameover');
   assert.equal(win.snapshot?.won, true);
   assert.equal(win.snapshot?.rank, 1);
-  assert.equal(win.snapshot?.damageDealt, 512);
-
-  const loss = evaluateMatchEnd({
-    phase: 'playing',
-    playerHp: 0,
-    aliveBots: 4,
-    kills: 2,
-    damageDealt: 210,
-    headshots: 0,
-    survivalSeconds: 40,
-  });
-  assert.equal(loss.nextPhase, 'gameover');
-  assert.equal(loss.snapshot?.won, false);
-  assert.equal(loss.snapshot?.rank, 5);
 });

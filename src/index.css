@@ -64,3 +64,21 @@
   transform: scale(0.9);
   background: rgba(249, 115, 22, 0.94);
 }
+
+.portrait-rotate-guard {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(11, 14, 18, 0.96);
+}
+
+@media (max-width: 820px) and (orientation: portrait) {
+  .portrait-rotate-guard {
+    display: flex;
+  }
+}
+

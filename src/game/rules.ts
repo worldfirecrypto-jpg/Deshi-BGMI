@@ -1,16 +1,23 @@
 import type {
+  ArmorState,
   BotRole,
+  EmoteSpec,
   GamePhase,
+  HealItemId,
   MatchSnapshot,
+  OutfitId,
+  OutfitSpec,
   ScopeMode,
   StairRamp,
-  WeaponState,
+  WeaponId,
+  WeaponRuntimeState,
+  WeaponSpec,
   ZoneState,
 } from './types';
 
-export const WORLD_PLAY_RADIUS = 72;
-export const WORLD_TERRAIN_SIZE = 280;
-export const TOTAL_BOTS = 12;
+export const WORLD_PLAY_RADIUS = 86;
+export const WORLD_TERRAIN_SIZE = 320;
+export const TOTAL_BOTS = 15;
 export const TOTAL_PLAYERS = TOTAL_BOTS + 1;
 export const MAX_CONCURRENT_ATTACKERS = 3;
 
@@ -27,7 +34,139 @@ export const DESHI_BOT_NAMES: readonly string[] = [
   'Munna',
   'Gabbar',
   'Pappu',
+  'Ranga',
+  'Billa',
+  'Rocky',
 ];
+
+export const OUTFIT_PACK: readonly OutfitSpec[] = [
+  {
+    id: 'kurta',
+    name: 'Kurta-Pajama & Gamcha',
+    tag: 'Classic Gaon Look',
+    uniformHex: 0xeee6d3,
+    pantsHex: 0xe6ddc8,
+    accentHex: 0xdc2626,
+    vestHex: 0x5c3d2e,
+    hasGamcha: true,
+  },
+  {
+    id: 'punjabi',
+    name: 'Haryanvi Jacket & Pagdi',
+    tag: 'Deshi Swag Look',
+    uniformHex: 0x1e3a5f,
+    pantsHex: 0x2c2e33,
+    accentHex: 0xf59e0b,
+    vestHex: 0x7c2d12,
+    hasPagdi: true,
+  },
+  {
+    id: 'commando',
+    name: 'Army Commando Dress',
+    tag: 'Tactical Camo Look',
+    uniformHex: 0x455233,
+    pantsHex: 0x354028,
+    accentHex: 0x84a957,
+    vestHex: 0x23271e,
+    hasBeret: true,
+  },
+  {
+    id: 'rajababu',
+    name: 'Raja Babu Suit & Chashma',
+    tag: 'VIP Boss Look',
+    uniformHex: 0x7f1d1d,
+    pantsHex: 0x1c1917,
+    accentHex: 0xfbbf24,
+    vestHex: 0x292524,
+    hasChashma: true,
+    hasTie: true,
+  },
+];
+
+export const EMOTE_PACK: readonly EmoteSpec[] = [
+  { id: 'bhangra', name: 'Bhangra Dance', duration: 4.2 },
+  { id: 'namaste', name: 'Namaste Swag', duration: 2.8 },
+  { id: 'pushups', name: 'Dand-Baithak', duration: 4.0 },
+  { id: 'thumka', name: 'Victory Thumka', duration: 4.0 },
+];
+
+export const VOICE_QUICK_CHAT: readonly string[] = [
+  'Saamne banda hai! Cover do!',
+  'Gaadi me baitho jaldi!',
+  'Medkit chahiye!',
+  'Balle Balle! Ek gaya!',
+];
+
+export const WEAPON_SPECS: Record<WeaponId, WeaponSpec> = {
+  akm: {
+    id: 'akm',
+    name: 'AKM',
+    caliber: '7.62mm',
+    damage: 34,
+    headshotMult: 1.9,
+    fireInterval: 0.11,
+    magSize: 30,
+    reloadDuration: 2.05,
+    recoilPitch: 0.019,
+    recoilYaw: 0.012,
+    baseSpread: 0.019,
+    pellets: 1,
+    maxScope: 4,
+    range: 135,
+    colorHex: 0xb45309,
+  },
+  m416: {
+    id: 'm416',
+    name: 'M416',
+    caliber: '5.56mm',
+    damage: 25,
+    headshotMult: 1.85,
+    fireInterval: 0.082,
+    magSize: 30,
+    reloadDuration: 1.75,
+    recoilPitch: 0.011,
+    recoilYaw: 0.007,
+    baseSpread: 0.013,
+    pellets: 1,
+    maxScope: 4,
+    range: 140,
+    colorHex: 0x3b82f6,
+  },
+  awm: {
+    id: 'awm',
+    name: 'AWM Sniper',
+    caliber: '.300',
+    damage: 98,
+    headshotMult: 2.1,
+    fireInterval: 1.15,
+    magSize: 5,
+    reloadDuration: 2.6,
+    recoilPitch: 0.048,
+    recoilYaw: 0.008,
+    baseSpread: 0.003,
+    pellets: 1,
+    maxScope: 8,
+    range: 200,
+    colorHex: 0x22c55e,
+  },
+  katta: {
+    id: 'katta',
+    name: 'Deshi Katta',
+    caliber: '12G',
+    damage: 19,
+    headshotMult: 1.5,
+    fireInterval: 0.62,
+    magSize: 6,
+    reloadDuration: 1.9,
+    recoilPitch: 0.036,
+    recoilYaw: 0.022,
+    baseSpread: 0.072,
+    pellets: 6,
+    maxScope: 2,
+    range: 34,
+    colorHex: 0xef4444,
+  },
+};
 
 export const ZONE_PHASES: readonly {
   wait: number;
@@ -35,26 +174,39 @@ export const ZONE_PHASES: readonly {
   radius: number;
   dps: number;
 }[] = [
-  { wait: 18, shrink: 22, radius: 52, dps: 2.5 },
-  { wait: 16, shrink: 20, radius: 34, dps: 5 },
-  { wait: 14, shrink: 18, radius: 19, dps: 9 },
-  { wait: 10, shrink: 16, radius: 9, dps: 14 },
-  { wait: 8, shrink: 14, radius: 2.5, dps: 20 },
+  { wait: 22, shrink: 24, radius: 60, dps: 2.5 },
+  { wait: 18, shrink: 20, radius: 40, dps: 5 },
+  { wait: 15, shrink: 18, radius: 22, dps: 9 },
+  { wait: 12, shrink: 16, radius: 10, dps: 14 },
+  { wait: 10, shrink: 14, radius: 2.5, dps: 20 },
 ];
 
-export function createInitialWeapon(): WeaponState {
+export function getOutfitSpec(id: OutfitId): OutfitSpec {
+  return OUTFIT_PACK.find((o) => o.id === id) ?? OUTFIT_PACK[0];
+}
+
+export function createInitialWeaponState(): WeaponRuntimeState {
   return {
-    magAmmo: 30,
-    magSize: 30,
-    reserveAmmo: 150,
+    activeSlot: 0,
+    slots: [
+      { id: 'akm', magAmmo: WEAPON_SPECS.akm.magSize, reserveAmmo: 150 },
+      { id: 'm416', magAmmo: WEAPON_SPECS.m416.magSize, reserveAmmo: 150 },
+    ],
     reloading: false,
     reloadTimer: 0,
-    reloadDuration: 2.05,
+    reloadDuration: WEAPON_SPECS.akm.reloadDuration,
     fireCooldown: 0,
-    fireInterval: 0.105, // ~570 RPM punchy AKM cadence
     recoilPitch: 0,
     recoilYaw: 0,
     heat: 0,
+  };
+}
+
+export function createInitialArmor(): ArmorState {
+  return {
+    helmetLevel: 0,
+    vestLevel: 0,
+    vestDurability: 0,
   };
 }
 
@@ -63,7 +215,7 @@ export function createInitialZone(): ZoneState {
     phase: 0,
     centerX: 0,
     centerZ: 0,
-    radius: 76,
+    radius: 88,
     targetCenterX: 0,
     targetCenterZ: -2,
     targetRadius: ZONE_PHASES[0].radius,
@@ -73,19 +225,18 @@ export function createInitialZone(): ZoneState {
   };
 }
 
-/** Smooth rolling Indian countryside height (flat inside the core village so houses & roads sit flush). */
+/** Smooth rolling Indian countryside height (flat inside the core village so houses, pump & roads sit flush). */
 export function groundHeightAt(x: number, z: number): number {
   const dist = Math.hypot(x, z);
-  if (dist < 48) return 0;
-  const blend = Math.min(1, (dist - 48) / 42);
+  if (dist < 62) return 0;
+  const blend = Math.min(1, (dist - 62) / 44);
   const hills =
-    Math.sin(x * 0.04) * Math.cos(z * 0.036) * 2.8 +
-    Math.sin((x - z) * 0.022) * 1.9;
-  const ridge = dist > 86 ? Math.min(8.5, ((dist - 86) / 54) * 8.5) : 0;
+    Math.sin(x * 0.036) * Math.cos(z * 0.032) * 2.8 +
+    Math.sin((x - z) * 0.02) * 1.9;
+  const ridge = dist > 104 ? Math.min(9.5, ((dist - 104) / 56) * 9.5) : 0;
   return Math.max(0, (hills + 1.4) * blend + ridge);
 }
 
-/** Compute exact height on a climbable stair ramp if (x, z) is inside its footprint. */
 export function sampleStairHeight(
   x: number,
   z: number,
@@ -155,7 +306,6 @@ export function stepZoneState(zone: ZoneState, dt: number): {
         const nextCfg = ZONE_PHASES[next.phase];
         next.targetRadius = nextCfg.radius;
         next.timer = nextCfg.wait;
-        // Shift next center slightly within current zone for dynamic endgames
         const maxShift = Math.max(0, (next.radius - next.targetRadius) * 0.35);
         const angle = (next.phase * 2.17) % (Math.PI * 2);
         next.targetCenterX = next.centerX + Math.cos(angle) * maxShift;
@@ -170,51 +320,98 @@ export function stepZoneState(zone: ZoneState, dt: number): {
 }
 
 export function computeSpreadRadians(
+  weaponId: WeaponId,
   crouching: boolean,
   scope: ScopeMode,
   moving: boolean,
   heat: number,
 ): number {
-  let base = 0.018;
+  let base = WEAPON_SPECS[weaponId].baseSpread;
   if (crouching) base *= 0.65;
-  if (scope === 2) base *= 0.38;
-  else if (scope === 4) base *= 0.2;
+  if (scope === 2) base *= 0.42;
+  else if (scope === 4) base *= 0.22;
+  else if (scope === 8) base *= 0.08;
   if (moving) base *= 1.45;
-  return base + Math.min(0.032, heat * 0.0055);
+  return base + Math.min(0.032, heat * 0.005);
 }
 
-export function calculateBulletDamage(
-  baseDamage: number,
+export function calculateWeaponDamage(
+  weaponId: WeaponId,
   distance: number,
   isHeadshot: boolean,
 ): number {
+  const spec = WEAPON_SPECS[weaponId];
+  const falloffStart = weaponId === 'katta' ? 10 : weaponId === 'awm' ? 85 : 32;
+  const falloffSpan = weaponId === 'katta' ? 26 : 150;
+  const minRatio = weaponId === 'katta' ? 0.2 : weaponId === 'awm' ? 0.8 : 0.58;
   const falloff =
-    distance <= 28 ? 1 : Math.max(0.58, 1 - (distance - 28) / 145);
-  const mult = isHeadshot ? 1.85 : 1;
-  return Math.round(baseDamage * falloff * mult);
+    distance <= falloffStart
+      ? 1
+      : Math.max(minRatio, 1 - (distance - falloffStart) / falloffSpan);
+  const mult = isHeadshot ? spec.headshotMult : 1;
+  return Math.round(spec.damage * falloff * mult);
 }
 
-export function tryStartReload(weapon: WeaponState): boolean {
+/** Reduce incoming damage based on equipped Level 1/2/3 Helmet & Bulletproof Vest. */
+export function applyArmorMitigation(
+  rawDamage: number,
+  armor: ArmorState,
+  isHeadshot = false,
+): { finalDamage: number; nextArmor: ArmorState } {
+  const level = isHeadshot ? armor.helmetLevel : armor.vestLevel;
+  const reduction = level === 3 ? 0.55 : level === 2 ? 0.4 : level === 1 ? 0.25 : 0;
+  const finalDamage = Math.max(1, Math.round(rawDamage * (1 - reduction)));
+  const nextArmor: ArmorState = { ...armor };
+  if (!isHeadshot && nextArmor.vestLevel > 0) {
+    nextArmor.vestDurability = Math.max(0, nextArmor.vestDurability - rawDamage * 0.45);
+    if (nextArmor.vestDurability <= 0) {
+      nextArmor.vestLevel = 0;
+    }
+  }
+  return { finalDamage, nextArmor };
+}
+
+export function applyHealItem(
+  kind: HealItemId,
+  hp: number,
+  maxHp: number,
+  boost: number,
+): { hp: number; boost: number } {
+  if (kind === 'medkit') {
+    return { hp: Math.min(maxHp, hp + 65), boost };
+  }
+  if (kind === 'bandage') {
+    return { hp: Math.min(maxHp, hp + 25), boost };
+  }
+  return { hp: Math.min(maxHp, hp + 10), boost: Math.min(100, boost + 45) };
+}
+
+export function tryStartReload(weapon: WeaponRuntimeState): boolean {
+  const slot = weapon.slots[weapon.activeSlot];
+  const spec = WEAPON_SPECS[slot.id];
   if (weapon.reloading) return false;
-  if (weapon.magAmmo >= weapon.magSize) return false;
-  if (weapon.reserveAmmo <= 0) return false;
+  if (slot.magAmmo >= spec.magSize) return false;
+  if (slot.reserveAmmo <= 0) return false;
   weapon.reloading = true;
-  weapon.reloadTimer = weapon.reloadDuration;
+  weapon.reloadDuration = spec.reloadDuration;
+  weapon.reloadTimer = spec.reloadDuration;
   return true;
 }
 
-export function completeReload(weapon: WeaponState): number {
-  const needed = weapon.magSize - weapon.magAmmo;
-  const loaded = Math.min(needed, weapon.reserveAmmo);
-  weapon.magAmmo += loaded;
-  weapon.reserveAmmo -= loaded;
+export function completeReload(weapon: WeaponRuntimeState): number {
+  const slot = weapon.slots[weapon.activeSlot];
+  const spec = WEAPON_SPECS[slot.id];
+  const needed = spec.magSize - slot.magAmmo;
+  const loaded = Math.min(needed, slot.reserveAmmo);
+  slot.magAmmo += loaded;
+  slot.reserveAmmo -= loaded;
   weapon.reloading = false;
   weapon.reloadTimer = 0;
   return loaded;
 }
 
 export function stepWeaponTimers(
-  weapon: WeaponState,
+  weapon: WeaponRuntimeState,
   dt: number,
 ): { reloadFinished: boolean } {
   weapon.fireCooldown = Math.max(0, weapon.fireCooldown - dt);
@@ -234,9 +431,10 @@ export function stepWeaponTimers(
   return { reloadFinished };
 }
 
-export function cycleScopeMode(current: ScopeMode): ScopeMode {
+export function cycleScopeMode(current: ScopeMode, maxScope: ScopeMode): ScopeMode {
   if (current === 0) return 2;
-  if (current === 2) return 4;
+  if (current === 2) return maxScope >= 4 ? 4 : 0;
+  if (current === 4) return maxScope >= 8 ? 8 : 0;
   return 0;
 }
 

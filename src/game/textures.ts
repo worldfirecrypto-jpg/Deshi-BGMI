@@ -21,6 +21,8 @@ export interface TextureBundle {
   barkBump: THREE.CanvasTexture;
   charpaiMap: THREE.CanvasTexture;
   dhabaSignMap: THREE.CanvasTexture;
+  petrolSignMap: THREE.CanvasTexture;
+  khetMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -357,7 +359,40 @@ export function createProceduralTextures(maxAnisotropy: number): TextureBundle {
   sc.fillStyle = '#fff5db';
   sc.fillText('★ GARMA GARAM CHAI & TANDOORI ROTI ★', 256, 118);
 
-  // 11. Soft radial contact shadow texture
+  // 11. DESHI PETROL PUMP Signboard
+  const [ppCol, ppc] = makeCanvas(512, 128);
+  const ppg = ppc.createLinearGradient(0, 0, 0, 128);
+  ppg.addColorStop(0, '#0f4c81');
+  ppg.addColorStop(1, '#082f49');
+  ppc.fillStyle = ppg;
+  ppc.fillRect(0, 0, 512, 128);
+  ppc.strokeStyle = '#f59e0b';
+  ppc.lineWidth = 8;
+  ppc.strokeRect(8, 8, 496, 112);
+  ppc.textAlign = 'center';
+  ppc.textBaseline = 'middle';
+  ppc.font = 'bold 58px "Barlow Condensed", Impact, sans-serif';
+  ppc.fillStyle = '#fde047';
+  ppc.fillText('DESHI PETROL PUMP', 256, 56);
+  ppc.font = 'bold 20px "Chakra Petch", sans-serif';
+  ppc.fillStyle = '#e0f2fe';
+  ppc.fillText('PETROL · DIESEL · HAWA', 256, 98);
+
+  // 12. Golden Sarso / Wheat Khet (Farmland rows)
+  const [khCol, khc] = makeCanvas(256, 256);
+  const rngKh = seededRand(909);
+  khc.fillStyle = '#6f5c2d';
+  khc.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 16) {
+    khc.fillStyle = y % 32 === 0 ? '#a1862d' : '#857025';
+    khc.fillRect(0, y, 256, 11);
+    for (let x = 0; x < 256; x += 8) {
+      khc.fillStyle = rngKh() > 0.35 ? '#d4b445' : '#586e2d';
+      khc.fillRect(x, y + rngKh() * 6, 4, 8);
+    }
+  }
+
+  // 13. Soft radial contact shadow texture
   const [csCol, csc] = makeCanvas(128, 128);
   const csg = csc.createRadialGradient(64, 64, 6, 64, 64, 60);
   csg.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
@@ -367,11 +402,11 @@ export function createProceduralTextures(maxAnisotropy: number): TextureBundle {
   csc.fillRect(0, 0, 128, 128);
 
   return {
-    grassMap: track(configureTexture(gCol, true, 32, 32, maxAnisotropy)),
-    grassBump: track(configureTexture(gBmp, false, 32, 32, maxAnisotropy)),
-    grassRough: track(configureTexture(gRgh, false, 32, 32, maxAnisotropy)),
-    dirtMap: track(configureTexture(dCol, true, 2, 16, maxAnisotropy)),
-    dirtBump: track(configureTexture(dBmp, false, 2, 16, maxAnisotropy)),
+    grassMap: track(configureTexture(gCol, true, 36, 36, maxAnisotropy)),
+    grassBump: track(configureTexture(gBmp, false, 36, 36, maxAnisotropy)),
+    grassRough: track(configureTexture(gRgh, false, 36, 36, maxAnisotropy)),
+    dirtMap: track(configureTexture(dCol, true, 2, 20, maxAnisotropy)),
+    dirtBump: track(configureTexture(dBmp, false, 2, 20, maxAnisotropy)),
     brickMap: track(configureTexture(bCol, true, 2, 1.5, maxAnisotropy)),
     brickBump: track(configureTexture(bBmp, false, 2, 1.5, maxAnisotropy)),
     brickRough: track(configureTexture(bRgh, false, 2, 1.5, maxAnisotropy)),
@@ -389,6 +424,10 @@ export function createProceduralTextures(maxAnisotropy: number): TextureBundle {
     dhabaSignMap: track(
       configureTexture(sCol, true, 1, 1, maxAnisotropy, THREE.ClampToEdgeWrapping),
     ),
+    petrolSignMap: track(
+      configureTexture(ppCol, true, 1, 1, maxAnisotropy, THREE.ClampToEdgeWrapping),
+    ),
+    khetMap: track(configureTexture(khCol, true, 4, 4, maxAnisotropy)),
     contactShadowMap: track(
       configureTexture(csCol, true, 1, 1, 1, THREE.ClampToEdgeWrapping),
     ),

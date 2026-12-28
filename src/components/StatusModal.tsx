@@ -90,15 +90,15 @@ export function StatusModal({ hud, onResume, onRestart, onTitle }: StatusModalPr
               Rank #{snap.rank} / {snap.totalPlayers}
             </div>
             <h2
-              className={`font-display text-4xl md:text-5xl font-extrabold tracking-wide mt-1 ${
+              className={`font-display text-3xl md:text-4xl font-extrabold tracking-wide mt-1 ${
                 snap.won ? 'text-amber-300' : 'text-red-400'
               }`}
             >
-              {snap.won ? 'JEET GAYE!' : 'Aap Maare Gaye!'}
+              {snap.won ? 'Balle Balle!' : 'Aap Maare Gaye!'}
             </h2>
-            <p className="text-sm text-stone-200 mt-1">
+            <p className="text-sm font-semibold text-stone-100 mt-1">
               {snap.won
-                ? 'Winner Winner, Deshi Tadka Dinner!'
+                ? 'Winner Winner Deshi Dinner!'
                 : 'Agli baar aur dhyan se khelo — Blue Zone aur dushman dono tez hain.'}
             </p>
           </div>
