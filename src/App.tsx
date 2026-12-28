@@ -77,6 +77,8 @@ const INITIAL_HUD: HudSnapshot = {
   zoneTimer: INITIAL_ZONE.timer,
   zoneDistance: 0,
   hitMarker: 'none',
+  hitAngleRad: null,
+  canVault: false,
   damageFlash: 0,
   modelStatus: 'loading',
   noticeText: '',
@@ -162,6 +164,7 @@ export default function App() {
   const handleTriggerEmote = useCallback((id: EmoteId) => engineRef.current?.triggerEmote(id), []);
   const handleRotateCharacter = useCallback((d: number) => engineRef.current?.rotateLobbyCharacter(d), []);
   const handleFireChange = useCallback((active: boolean) => engineRef.current?.setTouchFire(active), []);
+  const handleSpinFireDrag = useCallback((dx: number, dy: number) => engineRef.current?.rotateCameraDelta(dx, dy), []);
   const handleScope = useCallback(() => engineRef.current?.cycleScope(), []);
   const handleJump = useCallback(() => engineRef.current?.triggerJump(), []);
   const handleCrouch = useCallback(() => engineRef.current?.toggleCrouch(), []);
@@ -261,6 +264,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onToggleFullscreen={handleToggleFullscreen}
           onFireChange={handleFireChange}
+          onSpinFireDrag={handleSpinFireDrag}
           onScope={handleScope}
           onJump={handleJump}
           onCrouch={handleCrouch}

@@ -233,6 +233,8 @@ export interface HudSnapshot {
   zoneTimer: number;
   zoneDistance: number;
   hitMarker: 'none' | 'hit' | 'headshot' | 'kill';
+  hitAngleRad: number | null;
+  canVault: boolean;
   damageFlash: number;
   modelStatus: ModelStatus;
   noticeText: string;

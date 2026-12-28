@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EMOTE_PACK,
+  MAX_CONCURRENT_ATTACKERS,
   OUTFIT_PACK,
   TOTAL_BOTS,
   acquireAttackToken,
@@ -19,6 +20,7 @@ import {
   groundHeightAt,
   isPointOutsideZone,
   sampleStairHeight,
+  stepBotMemory,
   stepWeaponTimers,
   stepZoneState,
   tryStartReload,
@@ -46,8 +48,9 @@ test('outfit & emote packs have all 4 requested items and total bots is 15', () 
   assert.equal(TOTAL_BOTS, 15);
 });
 
-test('zone transitions from waiting to shrinking and checks bounds', () => {
+test('zone transitions from waiting (48s) to shrinking and checks bounds', () => {
   const zone = createInitialZone();
+  assert.ok(zone.timer >= 45);
   assert.equal(isPointOutsideZone(15, 15, zone), false);
   assert.equal(isPointOutsideZone(110, 0, zone), true);
 
@@ -121,4 +124,99 @@ test('bot roles cycle cleanly and attack token cap + match end snapshots work', 
   assert.equal(win.nextPhase, 'gameover');
   assert.equal(win.snapshot?.won, true);
   assert.equal(win.snapshot?.rank, 1);
+});
+
+test('BGMI bot memory enforces drop grace, reaction delay, LoS spotting, investigation, and forgetting', () => {
+  assert.equal(MAX_CONCURRENT_ATTACKERS, 2);
+
+  // During drop grace, bot stays in patrol even at close range
+  const grace = stepBotMemory({
+    alertTimer: 0,
+    lastSeenX: 0,
+    lastSeenZ: 0,
+    reactionTimer: 0,
+    noiseHeardTimer: 0,
+    distToPlayer: 12,
+    playerX: 10,
+    playerZ: 12,
+    hasLineOfSight: true,
+    playerFiringRecent: true,
+    playerProne: false,
+    role: 'chaser',
+    dropGraceActive: true,
+    dt: 0.1,
+  });
+  assert.equal(grace.intent, 'patrol');
+  assert.equal(grace.canFire, false);
+
+  // Spotting player gives reaction delay before firing and remembers last-seen coordinates
+  const spotted = stepBotMemory({
+    alertTimer: 0,
+    lastSeenX: 0,
+    lastSeenZ: 0,
+    reactionTimer: 0,
+    noiseHeardTimer: 0,
+    distToPlayer: 18,
+    playerX: 14,
+    playerZ: -6,
+    hasLineOfSight: true,
+    playerFiringRecent: false,
+    playerProne: false,
+    role: 'chaser',
+    dropGraceActive: false,
+    dt: 0.1,
+  });
+  assert.equal(spotted.intent, 'engage_player');
+  assert.equal(spotted.canFire, false);
+  assert.equal(spotted.lastSeenX, 14);
+  assert.equal(spotted.lastSeenZ, -6);
+
+  // After reaction delay finishes, bot can fire
+  const ready = stepBotMemory({
+    ...spotted,
+    distToPlayer: 18,
+    playerX: 14,
+    playerZ: -6,
+    hasLineOfSight: true,
+    playerFiringRecent: false,
+    playerProne: false,
+    role: 'chaser',
+    dropGraceActive: false,
+    dt: 0.7,
+  });
+  assert.equal(ready.intent, 'engage_player');
+  assert.equal(ready.canFire, true);
+
+  // Behind cover (no LoS): bot investigates lastSeen position (NOT updated playerX/Z)
+  const cover = stepBotMemory({
+    ...ready,
+    distToPlayer: 20,
+    playerX: 99,
+    playerZ: 99,
+    hasLineOfSight: false,
+    playerFiringRecent: false,
+    playerProne: false,
+    role: 'chaser',
+    dropGraceActive: false,
+    dt: 1.0,
+  });
+  assert.equal(cover.intent, 'investigate_last_seen');
+  assert.equal(cover.canFire, false);
+  assert.equal(cover.lastSeenX, 14);
+  assert.equal(cover.lastSeenZ, -6);
+
+  // After 5 seconds hidden, bot forgets and goes back to patrol
+  const forgot = stepBotMemory({
+    ...cover,
+    distToPlayer: 20,
+    playerX: 99,
+    playerZ: 99,
+    hasLineOfSight: false,
+    playerFiringRecent: false,
+    playerProne: false,
+    role: 'chaser',
+    dropGraceActive: false,
+    dt: 5.0,
+  });
+  assert.equal(forgot.intent, 'patrol');
 });

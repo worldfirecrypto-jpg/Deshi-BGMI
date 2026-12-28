@@ -82,3 +82,9 @@
   }
 }
 
+@media (orientation: landscape) {
+  .portrait-rotate-guard {
+    display: none !important;
+  }
+}
+

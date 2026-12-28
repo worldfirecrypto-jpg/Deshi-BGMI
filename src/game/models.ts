@@ -360,25 +360,26 @@ function buildTirangaParachute(): THREE.Group {
   tex.colorSpace = THREE.SRGBColorSpace;
 
   const radius = 2.65;
-  const depth = 2.4;
-  const scaleY = 0.52;
-  const scaleZ = 0.56;
-  const canopyBaseY = 3.25;
+  const depth = 2.55;
+  const scaleY = 0.62;
+  const scaleZ = 0.68;
+  const canopyBaseY = 2.62;
   const canopyGeo = new THREE.CylinderGeometry(radius, radius, depth, 20, 1, true, 0, Math.PI);
   canopyGeo.rotateZ(Math.PI / 2);
   canopyGeo.rotateY(Math.PI / 2);
   canopyGeo.scale(1, scaleY, scaleZ);
+  canopyGeo.rotateX(0.14);
   const canopy = new THREE.Mesh(
     canopyGeo,
-    new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.72 }),
+    new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.68 }),
   );
-  canopy.position.set(0, canopyBaseY, 0);
+  canopy.position.set(0, canopyBaseY, -0.12);
   canopy.castShadow = true;
   g.add(canopy);
 
   // Suspension cords computed with exact canopy arc math so zero ends float!
   const cordMat = new THREE.LineBasicMaterial({ color: 0xf1f5f9 });
-  const halfZ = depth * 0.5 * scaleZ * 0.92;
+  const halfZ = depth * 0.5 * scaleZ * 0.88;
   const angles = [0.06, 0.35, Math.PI - 0.35, Math.PI - 0.06];
   for (const ang of angles) {
     const ax = Math.cos(ang) * radius;
@@ -386,8 +387,8 @@ function buildTirangaParachute(): THREE.Group {
     const handX = ax < 0 ? -0.34 : 0.34;
     for (const az of [-halfZ, halfZ]) {
       const geo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(handX, 1.56, 0.08),
-        new THREE.Vector3(ax, ay, az),
+        new THREE.Vector3(handX, 1.48, 0.06),
+        new THREE.Vector3(ax, ay, az - 0.12),
       ]);
       g.add(new THREE.Line(geo, cordMat));
     }
@@ -724,7 +725,7 @@ export function createProceduralSoldierRig(
         weapon.group.visible = false;
       } else if (state.parachute === 'parachute') {
         modelContainer.rotation.set(0.06, 0, Math.sin(actionPhase * 0.6) * 0.08);
-        modelContainer.position.y = 0;
+        modelContainer.position.y = -0.14;
         parachuteGroup.rotation.z = Math.sin(actionPhase * 0.7) * 0.06;
         parachuteGroup.rotation.x = Math.cos(actionPhase * 0.55) * 0.04;
         leftArm.rotation.set(-2.4, 0, -0.25);
@@ -732,8 +733,8 @@ export function createProceduralSoldierRig(
         weapon.group.visible = false;
       } else if (state.parachute === 'landing') {
         // Tactical forward Roll Landing!
-        modelContainer.rotation.x = actionPhase * 1.4;
-        modelContainer.position.y = Math.abs(Math.sin(actionPhase)) * 0.25;
+        modelContainer.rotation.x += dt * 11.5;
+        modelContainer.position.y = 0.22;
         weapon.group.visible = true;
       } else if (state.driving) {
         modelContainer.position.y = -0.28;
@@ -744,6 +745,7 @@ export function createProceduralSoldierRig(
       } else if (state.prone) {
         modelContainer.rotation.x = 1.45;
         modelContainer.position.y = 0.16;
+        weapon.group.visible = true;
         if (state.proneCrawlSpeed > 0.2) {
           leftArm.rotation.x = -1.2 + Math.sin(actionPhase * 2) * 0.45;
           rightArm.rotation.x = -1.2 - Math.sin(actionPhase * 2) * 0.45;
@@ -752,6 +754,7 @@ export function createProceduralSoldierRig(
         const p = Math.sin((state.vaultTimer / 0.48) * Math.PI);
         modelContainer.rotation.x = p * 0.55;
         modelContainer.position.y = p * 0.45;
+        weapon.group.visible = true;
       } else {
         const damp = 1 - Math.exp(-12 * dt);
         weapon.group.visible = true;
@@ -760,7 +763,10 @@ export function createProceduralSoldierRig(
         if (state.hitFlinch > 0) {
           modelContainer.rotation.x = -state.hitFlinch * 0.22;
         } else {
-          modelContainer.rotation.x *= Math.exp(-10 * dt);
+          let rx = modelContainer.rotation.x % (Math.PI * 2);
+          if (rx > Math.PI) rx -= Math.PI * 2;
+          if (rx < -Math.PI) rx += Math.PI * 2;
+          modelContainer.rotation.x = rx * Math.exp(-12 * dt);
         }
         modelContainer.position.y *= Math.exp(-10 * dt);
         if (state.throwTimer > 0) {
@@ -874,9 +880,9 @@ export function createGlbSoldierRig(
   if (isPlayer) populateOutfitGroup(outfitGroup, initialOutfit, true);
 
   const weapon = buildWeaponPack(textures);
-  weapon.group.position.set(0.24, 1.06, 0.26);
-  weapon.group.rotation.set(0.02, 0.04, 0);
-  weapon.group.scale.setScalar(1.04);
+  weapon.group.position.set(0.14, 1.12, 0.36);
+  weapon.group.rotation.set(0.02, -0.18, 0);
+  weapon.group.scale.setScalar(1.12);
   modelContainer.add(weapon.group);
 
   const mixer = new THREE.AnimationMixer(cloned);
@@ -1139,15 +1145,16 @@ export function createGlbSoldierRig(
       if (state.parachute === 'plane_interior' || state.parachute === 'plane_flying') {
         boneOverrideActive = true;
         weapon.group.visible = false;
-        modelContainer.position.y = -0.38;
-        modelContainer.rotation.set(0.06, 0, Math.sin(actionPhase * 1.35) * 0.035);
+        const swayPhase = actionPhase + variantIndex * 0.75;
+        modelContainer.position.y = -0.22;
+        modelContainer.rotation.set(0.06, 0, Math.sin(swayPhase * 1.25) * 0.032);
         aimBoneDir(boneMap.leftArm, 0.28, -0.62, 0.72);
         aimBoneDir(boneMap.leftForeArm, -0.22, -0.15, 0.94);
         aimBoneDir(boneMap.rightArm, -0.28, -0.62, 0.72);
         aimBoneDir(boneMap.rightForeArm, 0.22, -0.15, 0.94);
         aimBoneDir(boneMap.leftUpLeg, 0.12, -0.12, 0.98);
         aimBoneDir(boneMap.rightUpLeg, -0.12, -0.12, 0.98);
-        applyBoneDelta(boneMap.head, 0, Math.sin(actionPhase * 0.28) * 0.18, 0);
+        applyBoneDelta(boneMap.head, 0, Math.sin(swayPhase * 0.32) * 0.18, 0);
         return;
       }
 
@@ -1168,8 +1175,8 @@ export function createGlbSoldierRig(
       if (state.parachute === 'parachute') {
         boneOverrideActive = true;
         weapon.group.visible = false;
-        modelContainer.rotation.set(0.05, 0, Math.sin(actionPhase * 0.55) * 0.07);
-        modelContainer.position.y = 0;
+        modelContainer.rotation.set(0.08, 0, Math.sin(actionPhase * 0.55) * 0.07);
+        modelContainer.position.y = -0.14;
         parachuteGroup.rotation.z = Math.sin(actionPhase * 0.7) * 0.06;
         parachuteGroup.rotation.x = Math.cos(actionPhase * 0.55) * 0.04;
         // Both hands gripping Deshi Tiranga Parachute cords above shoulders!
@@ -1219,10 +1226,11 @@ export function createGlbSoldierRig(
         weapon.group.visible = true;
       } else if (state.parachute === 'landing') {
         // Crisp tactical Roll / Safe Landing animation!
-        modelContainer.position.y = 0.26;
+        modelContainer.position.y = 0.22;
         modelContainer.rotation.x += dt * 11.5;
         weapon.group.visible = true;
       } else {
+        weapon.group.visible = true;
         parachuteGroup.rotation.set(0, 0, 0);
         // Peek Left/Right lean + subtle Hit Flinch Jhatka!
         const targetZ = -state.peek * 0.28;
@@ -1230,7 +1238,10 @@ export function createGlbSoldierRig(
         if (state.hitFlinch > 0) {
           modelContainer.rotation.x = -state.hitFlinch * 0.22;
         } else {
-          modelContainer.rotation.x *= Math.exp(-10 * dt);
+          let rx = modelContainer.rotation.x % (Math.PI * 2);
+          if (rx > Math.PI) rx -= Math.PI * 2;
+          if (rx < -Math.PI) rx += Math.PI * 2;
+          modelContainer.rotation.x = rx * Math.exp(-12 * dt);
         }
         modelContainer.position.y *= Math.exp(-10 * dt);
       }

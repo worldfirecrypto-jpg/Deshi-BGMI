@@ -41,6 +41,7 @@ import {
   groundHeightAt,
   isPointOutsideZone,
   sampleStairHeight,
+  stepBotMemory,
   stepWeaponTimers,
   stepZoneState,
   tryStartReload,
@@ -95,6 +96,13 @@ interface BotActor {
   seatIndex: number;
   jumpProgress: number;
   parachuting: boolean;
+  driftX: number;
+  driftZ: number;
+  alertTimer: number;
+  lastSeenX: number;
+  lastSeenZ: number;
+  reactionTimer: number;
+  noiseHeardTimer: number;
 }
 
 interface VehicleActor extends VehicleData {
@@ -260,6 +268,8 @@ export class DeshiGameEngine {
   private headshots = 0;
   private hitMarker: 'none' | 'hit' | 'headshot' | 'kill' = 'none';
   private hitMarkerTimer = 0;
+  private hitAngleRad: number | null = null;
+  private hitDirectionTimer = 0;
   private damageFlash = 0;
   private noticeText = '';
   private noticeTimer = 0;
@@ -273,6 +283,8 @@ export class DeshiGameEngine {
   // Bots & Vehicles
   private bots: BotActor[] = [];
   private activeAttackers = new Set<number>();
+  private dropGraceTimer = 0;
+  private playerFireNoiseTimer = 0;
   private vehicles: VehicleActor[] = [];
   private activeVehicle: VehicleActor | null = null;
   private nearbyVehicle: VehicleActor | null = null;
@@ -711,6 +723,8 @@ export class DeshiGameEngine {
       rig.root.rotation.y = yaw;
       this.scene.add(rig.root);
 
+      const driftAng = i * 2.39996;
+      const driftSpd = 6.5 + (i % 4) * 2.2;
       this.bots.push({
         id: i + 1,
         name: DESHI_BOT_NAMES[i % DESHI_BOT_NAMES.length],
@@ -735,8 +749,15 @@ export class DeshiGameEngine {
         hitRadius: 0.62,
         inPlane: this.mode === 'classic',
         seatIndex: i + 1,
-        jumpProgress: 0.18 + (i / count) * 0.64,
+        jumpProgress: 0.08 + (i / count) * 0.78,
         parachuting: false,
+        driftX: Math.cos(driftAng) * driftSpd,
+        driftZ: Math.sin(driftAng) * driftSpd,
+        alertTimer: 0,
+        lastSeenX: sx,
+        lastSeenZ: sz,
+        reactionTimer: 0,
+        noiseHeardTimer: 0,
       });
     }
   }
@@ -853,11 +874,15 @@ export class DeshiGameEngine {
     this.survivalTime = 0;
     this.hitMarker = 'none';
     this.hitMarkerTimer = 0;
+    this.hitAngleRad = null;
+    this.hitDirectionTimer = 0;
     this.damageFlash = 0;
     this.killFeed = [];
     this.endSnapshot = null;
     this.cameraTrauma = 0;
     this.hitstopTimer = 0;
+    this.dropGraceTimer = this.mode === 'classic' ? 4.5 : 3.5;
+    this.playerFireNoiseTimer = 0;
 
     this.playerRig.applyOutfit(this.outfit);
     this.playerRig.applyArmor(this.armor);
@@ -878,7 +903,7 @@ export class DeshiGameEngine {
       // Phase 1: Start seated inside the Deshi Military Cargo Plane Interior Lobby!
       this.planeActive = true;
       this.planeProgress = 0.02;
-      this.planeCabinTimer = 2.4;
+      this.planeCabinTimer = 3.2;
       this.planeRampOpen = 0;
       this.planeYaw = Math.atan2(this.planeEndX - this.planeStartX, this.planeEndZ - this.planeStartZ);
       this.parachutePhase = 'plane_interior';
@@ -1114,12 +1139,14 @@ export class DeshiGameEngine {
         if (this.parachutePhase !== 'plane_interior' && this.planeProgress >= bot.jumpProgress) {
           bot.inPlane = false;
           bot.parachuting = true;
-          bot.x = Math.max(-68, Math.min(68, this.cargoPlane.group.position.x + (Math.random() - 0.5) * 14));
-          bot.z = Math.max(-68, Math.min(68, this.cargoPlane.group.position.z + (Math.random() - 0.5) * 14));
+          bot.x = Math.max(-68, Math.min(68, this.cargoPlane.group.position.x + (Math.random() - 0.5) * 18));
+          bot.z = Math.max(-68, Math.min(68, this.cargoPlane.group.position.z + (Math.random() - 0.5) * 18));
           bot.y = this.planeY - 2;
         }
       } else if (bot.parachuting) {
         bot.y -= 13.5 * dt;
+        bot.x = Math.max(-68, Math.min(68, bot.x + bot.driftX * dt));
+        bot.z = Math.max(-68, Math.min(68, bot.z + bot.driftZ * dt));
         const gy = groundHeightAt(bot.x, bot.z);
         bot.rig.root.position.set(bot.x, Math.max(gy, bot.y), bot.z);
         bot.rig.applyActionOverlay(
@@ -1409,6 +1436,7 @@ export class DeshiGameEngine {
     this.audio.stopDholBeat();
     this.playerRig.root.visible = true;
     this.audio.playGrenadePin();
+    this.playerFireNoiseTimer = 2.6;
     this.noticeText = `Bam Fek Rahe Hain! (${this.grenades} bache)`;
     this.noticeTimer = 1.4;
     this.pushHudSnapshot();
@@ -1531,6 +1559,38 @@ export class DeshiGameEngine {
     this.pushHudSnapshot();
   }
 
+  private findVaultDestination(): THREE.Vector3 | null {
+    if (
+      this.phase !== 'playing' ||
+      this.activeVehicle ||
+      this.parachutePhase !== 'none' ||
+      this.deathTimer > 0 ||
+      this.prone ||
+      !this.grounded ||
+      this.vaultTimer > 0
+    ) {
+      return null;
+    }
+    const sinY = Math.sin(this.playerYaw);
+    const cosY = Math.cos(this.playerYaw);
+    const probeX = this.px + sinY * 1.15;
+    const probeZ = this.pz + cosY * 1.15;
+    for (let i = 0; i < this.world.colliders.length; i++) {
+      const c = this.world.colliders[i];
+      const height = c.maxY - this.py;
+      if (height > 0.55 && height <= 1.72 && !c.isWalkableSurface) {
+        const closestX = Math.max(c.minX, Math.min(probeX, c.maxX));
+        const closestZ = Math.max(c.minZ, Math.min(probeZ, c.maxZ));
+        if (Math.hypot(probeX - closestX, probeZ - closestZ) < 0.72) {
+          const destX = this.px + sinY * 2.5;
+          const destZ = this.pz + cosY * 2.5;
+          return new THREE.Vector3(destX, Math.max(groundHeightAt(destX, destZ), this.py), destZ);
+        }
+      }
+    }
+    return null;
+  }
+
   public triggerJump(): void {
     if (this.phase !== 'playing' || this.activeVehicle || this.parachutePhase !== 'none' || this.deathTimer > 0) return;
     if (this.prone) {
@@ -1539,31 +1599,16 @@ export class DeshiGameEngine {
       return;
     }
     // Check for low brick wall in front to trigger smooth BGMI Vault dive!
-    if (this.grounded && this.vaultTimer <= 0) {
-      const sinY = Math.sin(this.playerYaw);
-      const cosY = Math.cos(this.playerYaw);
-      const probeX = this.px + sinY * 1.15;
-      const probeZ = this.pz + cosY * 1.15;
-      for (let i = 0; i < this.world.colliders.length; i++) {
-        const c = this.world.colliders[i];
-        const height = c.maxY - this.py;
-        if (height > 0.55 && height <= 1.72 && !c.isWalkableSurface) {
-          const closestX = Math.max(c.minX, Math.min(probeX, c.maxX));
-          const closestZ = Math.max(c.minZ, Math.min(probeZ, c.maxZ));
-          if (Math.hypot(probeX - closestX, probeZ - closestZ) < 0.72) {
-            this.vaultTimer = 0.48;
-            _vaultStart.set(this.px, this.py, this.pz);
-            const destX = this.px + sinY * 2.5;
-            const destZ = this.pz + cosY * 2.5;
-            _vaultEnd.set(destX, Math.max(groundHeightAt(destX, destZ), this.py), destZ);
-            this.crouching = false;
-            this.audio.playFootstep(true);
-            this.noticeText = 'Deewar Par Chhalang (Vault)!';
-            this.noticeTimer = 1.1;
-            return;
-          }
-        }
-      }
+    const dest = this.findVaultDestination();
+    if (dest) {
+      this.vaultTimer = 0.48;
+      _vaultStart.set(this.px, this.py, this.pz);
+      _vaultEnd.copy(dest);
+      this.crouching = false;
+      this.audio.playFootstep(true);
+      this.noticeText = 'Deewar Par Chhalang (Vault)!';
+      this.noticeTimer = 1.1;
+      return;
     }
     this.jumpBufferTimer = 0.14;
   }
@@ -1581,6 +1626,21 @@ export class DeshiGameEngine {
   public setTouchFire(active: boolean): void {
     this.audio.unlock();
     this.touchFireHeld = active;
+  }
+
+  public rotateCameraDelta(dx: number, dy: number): void {
+    if (this.phase !== 'playing' || this.activeVehicle) return;
+    if (dx === 0 && dy === 0) return;
+    const baseSens =
+      this.scope === 8 ? 0.0009 : this.scope === 4 ? 0.0018 : this.scope === 2 ? 0.0028 : 0.0046;
+    const sens = baseSens * (this.scope > 0 ? this.settings.scopeSensitivity : this.settings.camSensitivity);
+    if (this.parachutePhase === 'plane_interior') {
+      this.cabinLookYaw -= dx * sens * 1.4;
+      this.cabinLookPitch = Math.max(-0.55, Math.min(0.45, this.cabinLookPitch - dy * sens * 1.1));
+    } else {
+      this.playerYaw -= dx * sens;
+      this.playerPitch = Math.max(-0.92, Math.min(0.75, this.playerPitch - dy * sens));
+    }
   }
 
   private pushKillFeed(text: string, isPlayerKill: boolean, isZone = false): void {
@@ -1674,6 +1734,8 @@ export class DeshiGameEngine {
       zoneTimer: Math.max(0, Math.ceil(this.zone.timer)),
       zoneDistance: Math.round(distanceToSafeZone(this.px, this.pz, this.zone)),
       hitMarker: this.hitMarker,
+      hitAngleRad: this.hitAngleRad,
+      canVault: this.findVaultDestination() !== null,
       damageFlash: this.damageFlash,
       modelStatus: this.modelStatus,
       noticeText: this.noticeTimer > 0 ? this.noticeText : '',
@@ -1809,6 +1871,7 @@ export class DeshiGameEngine {
     this.playerRig.weapon.group.position.z += -0.075;
 
     this.audio.playWeaponShot(slot.id, 0.96, false);
+    this.playerFireNoiseTimer = 2.6;
 
     const moving = Math.hypot(this.pvx, this.pvz) > 0.6;
     const spread = computeSpreadRadians(slot.id, this.crouching, this.scope, moving, w.heat);
@@ -1937,7 +2000,13 @@ export class DeshiGameEngine {
     this.pushHudSnapshot();
   }
 
-  private damagePlayer(amount: number, sourceLabel = 'Dushman', isHeadshot = false): void {
+  private damagePlayer(
+    amount: number,
+    sourceLabel = 'Dushman',
+    isHeadshot = false,
+    attackerX?: number,
+    attackerZ?: number,
+  ): void {
     if (this.phase !== 'playing' || this.playerHp <= 0 || this.parachutePhase === 'freefall' || this.parachutePhase === 'parachute') return;
     const { finalDamage, nextArmor } = applyArmorMitigation(amount, this.armor, isHeadshot);
     const lostVest = this.armor.vestLevel > 0 && nextArmor.vestLevel === 0;
@@ -1950,6 +2019,14 @@ export class DeshiGameEngine {
 
     this.playerHp = Math.max(0, this.playerHp - finalDamage);
     this.damageFlash = Math.min(0.85, this.damageFlash + 0.42);
+    if (attackerX !== undefined && attackerZ !== undefined) {
+      const dx = attackerX - this.px;
+      const dz = attackerZ - this.pz;
+      const fwdDot = dx * Math.sin(this.playerYaw) + dz * Math.cos(this.playerYaw);
+      const rightDot = dx * -Math.cos(this.playerYaw) + dz * Math.sin(this.playerYaw);
+      this.hitAngleRad = Math.atan2(rightDot, fwdDot);
+      this.hitDirectionTimer = 1.4;
+    }
     this.cameraTrauma = Math.min(0.75, this.cameraTrauma + 0.2);
     this.hitFlinch = 1.0;
     this.playerFlashTimer = 0.08;
@@ -2195,8 +2272,8 @@ export class DeshiGameEngine {
 
       if (this.parachutePhase === 'plane_interior') {
         this.planeCabinTimer -= this.isSoftwareGl ? Math.max(dt, 0.22) : dt;
-        if (this.planeCabinTimer <= 1.2) {
-          this.planeRampOpen = Math.min(1, this.planeRampOpen + dt * 1.15);
+        if (this.planeCabinTimer <= 2.0) {
+          this.planeRampOpen = Math.min(1, this.planeRampOpen + dt * 0.85);
           this.cargoPlane.setRampOpen(this.planeRampOpen);
         }
         if (this.planeCabinTimer <= 0) {
@@ -2257,6 +2334,8 @@ export class DeshiGameEngine {
           this.grounded = true;
           this.parachutePhase = 'landing';
           this.landingTimer = 0.52;
+          this.dropGraceTimer = 4.5;
+          this.playerRig.setActiveWeapon(this.getActiveWeaponId());
           this.audio.playFootstep(true);
           this.audio.stopPlaneEngine();
           this.noticeText = 'Roll Landing! Ab Ladai Shuru!';
@@ -2264,9 +2343,11 @@ export class DeshiGameEngine {
         }
       } else {
         this.landingTimer -= dt;
+        this.playerPitch += (-0.08 - this.playerPitch) * (1 - Math.exp(-8 * dt));
         if (this.landingTimer <= 0) {
           this.parachutePhase = 'none';
           this.playerRig.parachuteGroup.visible = false;
+          this.playerRig.weapon.group.visible = true;
         }
       }
 
@@ -2363,8 +2444,9 @@ export class DeshiGameEngine {
     }
 
     const boostMult = this.boost > 0 ? 1.12 : 1;
+    const joyAutoSprint = -this.touchMoveY > 0.82 && Math.abs(this.touchMoveX) < 0.55;
     const wantSprint =
-      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint || this.sprintLock) &&
+      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint || this.sprintLock || joyAutoSprint) &&
       fwd > 0.25 &&
       !this.crouching &&
       !this.prone &&
@@ -2471,7 +2553,7 @@ export class DeshiGameEngine {
       this.firePlayerWeapon();
     }
 
-    const restZ = this.playerRig.isGlb ? 0.26 : 0.36;
+    const restZ = 0.36;
     this.playerRig.weapon.group.position.z += (restZ - this.playerRig.weapon.group.position.z) * (1 - Math.exp(-16 * dt));
 
     if (this.playerMuzzleTimer > 0) {
@@ -2605,17 +2687,96 @@ export class DeshiGameEngine {
       const dzP = this.pz - bot.z;
       const distP = Math.hypot(dxP, dzP);
       const outZone = isPointOutsideZone(bot.x, bot.z, this.zone);
+      const dropGraceActive =
+        this.phase !== 'playing' ||
+        this.playerHp <= 0 ||
+        this.parachutePhase !== 'none' ||
+        this.dropGraceTimer > 0;
+
+      const hasLosToPlayer =
+        !dropGraceActive &&
+        distP < 42 &&
+        this.hasLineOfSight(bot.x, bot.y + 1.4, bot.z, this.px, this.py + 1.25, this.pz);
+
+      const mem = stepBotMemory({
+        alertTimer: bot.alertTimer,
+        lastSeenX: bot.lastSeenX,
+        lastSeenZ: bot.lastSeenZ,
+        reactionTimer: bot.reactionTimer,
+        noiseHeardTimer: bot.noiseHeardTimer,
+        distToPlayer: distP,
+        playerX: this.px,
+        playerZ: this.pz,
+        hasLineOfSight: hasLosToPlayer,
+        playerFiringRecent: this.playerFireNoiseTimer > 0,
+        playerProne: this.prone,
+        role: bot.role,
+        dropGraceActive,
+        dt,
+      });
+      bot.alertTimer = mem.alertTimer;
+      bot.lastSeenX = mem.lastSeenX;
+      bot.lastSeenZ = mem.lastSeenZ;
+      bot.reactionTimer = mem.reactionTimer;
+      bot.noiseHeardTimer = mem.noiseHeardTimer;
+
+      // Scan nearest rival bot within 30m with clear Line of Sight for natural bot-vs-bot battle!
+      let enemyBot: BotActor | null = null;
+      let enemyBotDist = 30;
+      for (let j = 0; j < this.bots.length; j++) {
+        if (j === i) continue;
+        const other = this.bots[j];
+        if (!other.alive || other.inPlane || other.parachuting) continue;
+        const d = Math.hypot(other.x - bot.x, other.z - bot.z);
+        if (d < enemyBotDist && this.hasLineOfSight(bot.x, bot.y + 1.4, bot.z, other.x, other.y + 1.25, other.z)) {
+          enemyBotDist = d;
+          enemyBot = other;
+        }
+      }
+
       let moveX = 0;
       let moveZ = 0;
       let wantShootPlayer = false;
+      let engageEnemyBot: BotActor | null = null;
+      let lookTargetX = bot.x + Math.sin(bot.yaw);
+      let lookTargetZ = bot.z + Math.cos(bot.yaw);
+
+      const canAcquirePlayer =
+        mem.intent === 'engage_player' && acquireAttackToken(this.activeAttackers, bot.id);
+
+      // Prefer enemy bots if drop grace active, rival bot is closer, or max concurrent attackers cap (2) reached!
+      const fightRival =
+        enemyBot !== null &&
+        (dropGraceActive ||
+          mem.intent !== 'engage_player' ||
+          !canAcquirePlayer ||
+          enemyBotDist < distP * 0.92);
 
       if (outZone) {
+        this.activeAttackers.delete(bot.id);
         const cx = this.zone.targetCenterX - bot.x;
         const cz = this.zone.targetCenterZ - bot.z;
         const cl = Math.hypot(cx, cz) || 1;
         moveX = cx / cl;
         moveZ = cz / cl;
-      } else if (distP < 48 && this.phase === 'playing' && this.playerHp > 0) {
+        lookTargetX = bot.x + moveX;
+        lookTargetZ = bot.z + moveZ;
+      } else if (fightRival && enemyBot) {
+        this.activeAttackers.delete(bot.id);
+        engageEnemyBot = enemyBot;
+        const ex = enemyBot.x - bot.x;
+        const ez = enemyBot.z - bot.z;
+        const el = Math.hypot(ex, ez) || 1;
+        if (el > 14) {
+          moveX = ex / el;
+          moveZ = ez / el;
+        } else {
+          moveX = -(ez / el) * bot.strafeDir * 0.75;
+          moveZ = (ex / el) * bot.strafeDir * 0.75;
+        }
+        lookTargetX = enemyBot.x;
+        lookTargetZ = enemyBot.z;
+      } else if (mem.intent === 'engage_player' && canAcquirePlayer) {
         const dirX = dxP / (distP || 1);
         const dirZ = dzP / (distP || 1);
         if (bot.role === 'chaser') {
@@ -2626,26 +2787,44 @@ export class DeshiGameEngine {
             moveX = -dirZ * bot.strafeDir * 0.7;
             moveZ = dirX * bot.strafeDir * 0.7;
           }
-          wantShootPlayer = distP < 32;
+          wantShootPlayer = mem.canFire && distP < 30;
         } else if (bot.role === 'flanker') {
           if (bot.stateTimer <= 0) {
             bot.strafeDir *= -1;
             bot.stateTimer = 2.4 + Math.random() * 1.8;
           }
-          const pull = distP > 22 ? 0.55 : distP < 12 ? -0.35 : 0.05;
+          const pull = distP > 21 ? 0.55 : distP < 12 ? -0.35 : 0.05;
           moveX = dirX * pull - dirZ * bot.strafeDir * 0.9;
           moveZ = dirZ * pull + dirX * bot.strafeDir * 0.9;
-          wantShootPlayer = distP < 36;
+          wantShootPlayer = mem.canFire && distP < 32;
         } else {
-          const pull = distP > 36 ? 0.4 : distP < 19 ? -0.6 : 0;
+          const pull = distP > 34 ? 0.4 : distP < 18 ? -0.6 : 0;
           moveX = dirX * pull - dirZ * bot.strafeDir * 0.45;
           moveZ = dirZ * pull + dirX * bot.strafeDir * 0.45;
-          wantShootPlayer = distP < 44;
+          wantShootPlayer = mem.canFire && distP < 38;
         }
+        lookTargetX = this.px;
+        lookTargetZ = this.pz;
+      } else if (mem.intent === 'investigate_last_seen') {
+        this.activeAttackers.delete(bot.id);
+        const lx = bot.lastSeenX - bot.x;
+        const lz = bot.lastSeenZ - bot.z;
+        const ll = Math.hypot(lx, lz) || 1;
+        if (ll > 2.2) {
+          moveX = lx / ll;
+          moveZ = lz / ll;
+        } else {
+          // Sweep side-to-side around last-seen spot before forgetting
+          moveX = -bot.strafeDir * 0.55;
+          moveZ = bot.strafeDir * 0.55;
+        }
+        lookTargetX = bot.lastSeenX;
+        lookTargetZ = bot.lastSeenZ;
       } else {
+        this.activeAttackers.delete(bot.id);
         if (bot.stateTimer <= 0 || Math.hypot(bot.waypointX - bot.x, bot.waypointZ - bot.z) < 2.2) {
           const ang = Math.random() * Math.PI * 2;
-          const r = 8 + Math.random() * Math.max(8, this.zone.targetRadius * 0.78);
+          const r = 10 + Math.random() * Math.max(10, this.zone.targetRadius * 0.82);
           bot.waypointX = this.zone.targetCenterX + Math.cos(ang) * r;
           bot.waypointZ = this.zone.targetCenterZ + Math.sin(ang) * r;
           bot.stateTimer = 3.5 + Math.random() * 3;
@@ -2655,9 +2834,11 @@ export class DeshiGameEngine {
         const wl = Math.hypot(wx, wz) || 1;
         moveX = wx / wl;
         moveZ = wz / wl;
+        lookTargetX = bot.waypointX;
+        lookTargetZ = bot.waypointZ;
       }
 
-      const speed = outZone ? 5.6 : bot.role === 'chaser' ? 4.4 : bot.role === 'flanker' ? 4.9 : 3.3;
+      const speed = outZone ? 5.6 : bot.role === 'chaser' ? 4.2 : bot.role === 'flanker' ? 4.6 : 3.2;
       const [rx, rz] = this.resolveHorizontalCollisions(bot.x + moveX * speed * dt, bot.y, bot.z + moveZ * speed * dt, 0.52);
       const movedDist = Math.hypot(rx - bot.x, rz - bot.z);
       if (movedDist < 0.01 && Math.hypot(moveX, moveZ) > 0.2) {
@@ -2669,8 +2850,8 @@ export class DeshiGameEngine {
       bot.z = rz;
       bot.y = this.getSupportHeight(bot.x, bot.z, bot.y);
 
-      const targetYaw = wantShootPlayer ? Math.atan2(dxP, dzP) : Math.atan2(moveX, moveZ);
-      if (Math.hypot(moveX, moveZ) > 0.1 || wantShootPlayer) {
+      const targetYaw = Math.atan2(lookTargetX - bot.x, lookTargetZ - bot.z);
+      if (Math.hypot(moveX, moveZ) > 0.1 || wantShootPlayer || engageEnemyBot !== null) {
         let diff = targetYaw - bot.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
@@ -2685,51 +2866,41 @@ export class DeshiGameEngine {
       else bot.rig.setAnimState('idle', 1);
       bot.rig.updateMixer(dt);
 
-      if (wantShootPlayer && bot.fireCooldown <= 0 && this.hasLineOfSight(bot.x, bot.y + 1.4, bot.z, this.px, this.py + 1.25, this.pz)) {
-        if (acquireAttackToken(this.activeAttackers, bot.id)) {
-          bot.fireCooldown = bot.role === 'marksman' ? 1.15 + Math.random() * 0.55 : 0.72 + Math.random() * 0.45;
-          bot.muzzleTimer = 0.06;
-          bot.firingNow = true;
-          bot.rig.weapon.muzzleFlash.visible = true;
-          bot.rig.weapon.muzzlePoint.getWorldPosition(_v1);
-          _v2.set(
-            this.px + (Math.random() - 0.5) * 1.4,
-            this.py + 1.2 + (Math.random() - 0.5) * 0.6,
-            this.pz + (Math.random() - 0.5) * 1.4,
-          );
-          this.spawnTracer(_v1, _v2);
-          const distVol = Math.max(0.08, 0.55 - distP / 88);
-          this.audio.playWeaponShot(bot.role === 'marksman' ? 'awm' : 'akm', distVol, true);
-          const accuracy = bot.role === 'marksman' ? 0.52 : 0.36;
-          if (Math.random() < accuracy * Math.max(0.35, 1 - distP / 62)) {
-            this.damagePlayer(bot.role === 'marksman' ? 11 : 7, bot.name, Math.random() < 0.14);
-          }
+      if (wantShootPlayer && bot.fireCooldown <= 0 && hasLosToPlayer) {
+        bot.fireCooldown = bot.role === 'marksman' ? 1.25 + Math.random() * 0.55 : 0.78 + Math.random() * 0.48;
+        bot.muzzleTimer = 0.06;
+        bot.firingNow = true;
+        bot.rig.weapon.muzzleFlash.visible = true;
+        bot.rig.weapon.muzzlePoint.getWorldPosition(_v1);
+        _v2.set(
+          this.px + (Math.random() - 0.5) * 1.4,
+          this.py + 1.2 + (Math.random() - 0.5) * 0.6,
+          this.pz + (Math.random() - 0.5) * 1.4,
+        );
+        this.spawnTracer(_v1, _v2);
+        const distVol = Math.max(0.08, 0.55 - distP / 88);
+        this.audio.playWeaponShot(bot.role === 'marksman' ? 'awm' : 'akm', distVol, true);
+        const accuracy = bot.role === 'marksman' ? 0.48 : 0.34;
+        if (Math.random() < accuracy * Math.max(0.32, 1 - distP / 60)) {
+          this.damagePlayer(bot.role === 'marksman' ? 10 : 6, bot.name, Math.random() < 0.12, bot.x, bot.z);
         }
-      } else if (!wantShootPlayer) {
-        this.activeAttackers.delete(bot.id);
-      }
-
-      if (!wantShootPlayer && bot.fireCooldown <= 0 && this.phase === 'playing') {
-        for (let j = i + 1; j < this.bots.length; j++) {
-          const other = this.bots[j];
-          if (!other.alive) continue;
-          if (Math.hypot(other.x - bot.x, other.z - bot.z) < 28) {
-            bot.fireCooldown = 1.6 + Math.random() * 1.2;
-            other.hp -= 16;
-            other.flashTimer = 0.07;
-            other.rig.setHitFlash(true);
-            bot.rig.weapon.muzzlePoint.getWorldPosition(_v1);
-            _v2.set(other.x, other.y + 1.2, other.z);
-            this.spawnTracer(_v1, _v2);
-            if (other.hp <= 0) {
-              other.alive = false;
-              other.koTimer = 0.5;
-              this.activeAttackers.delete(other.id);
-              this.pushKillFeed(`${bot.name} ne ${other.name} ko mara`, false);
-              this.checkMatchEnd();
-            }
-            break;
-          }
+      } else if (engageEnemyBot && bot.fireCooldown <= 0 && this.phase === 'playing') {
+        bot.fireCooldown = 1.2 + Math.random() * 0.9;
+        bot.muzzleTimer = 0.06;
+        bot.firingNow = true;
+        bot.rig.weapon.muzzleFlash.visible = true;
+        engageEnemyBot.hp -= 18;
+        engageEnemyBot.flashTimer = 0.07;
+        engageEnemyBot.rig.setHitFlash(true);
+        bot.rig.weapon.muzzlePoint.getWorldPosition(_v1);
+        _v2.set(engageEnemyBot.x, engageEnemyBot.y + 1.2, engageEnemyBot.z);
+        this.spawnTracer(_v1, _v2);
+        if (engageEnemyBot.hp <= 0) {
+          engageEnemyBot.alive = false;
+          engageEnemyBot.koTimer = 0.5;
+          this.activeAttackers.delete(engageEnemyBot.id);
+          this.pushKillFeed(`${bot.name} ne ${engageEnemyBot.name} ko mara`, false);
+          this.checkMatchEnd();
         }
       }
     }
@@ -2953,11 +3124,19 @@ export class DeshiGameEngine {
         this.hitstopTimer -= dt;
       } else {
         this.survivalTime += dt;
-        const zRes = stepZoneState(this.zone, dt);
-        this.zone = zRes.zone;
-        if (zRes.startedShrinking) {
-          this.noticeText = 'Blue Zone Chota Ho Raha Hai!';
-          this.noticeTimer = 3.2;
+        if (this.parachutePhase === 'none') {
+          if (this.dropGraceTimer > 0) this.dropGraceTimer = Math.max(0, this.dropGraceTimer - dt);
+        }
+        if (this.playerFireNoiseTimer > 0) {
+          this.playerFireNoiseTimer = Math.max(0, this.playerFireNoiseTimer - dt);
+        }
+        if (this.parachutePhase !== 'plane_interior' && this.parachutePhase !== 'plane_flying') {
+          const zRes = stepZoneState(this.zone, dt);
+          this.zone = zRes.zone;
+          if (zRes.startedShrinking) {
+            this.noticeText = 'Blue Zone Chota Ho Raha Hai!';
+            this.noticeTimer = 3.2;
+          }
         }
         if (this.parachutePhase === 'none' && isPointOutsideZone(this.px, this.pz, this.zone)) {
           this.playerHp = Math.max(0, this.playerHp - this.zone.damagePerSec * dt);
@@ -2984,6 +3163,10 @@ export class DeshiGameEngine {
       if (this.hitMarkerTimer > 0) {
         this.hitMarkerTimer -= dt;
         if (this.hitMarkerTimer <= 0) this.hitMarker = 'none';
+      }
+      if (this.hitDirectionTimer > 0) {
+        this.hitDirectionTimer -= dt;
+        if (this.hitDirectionTimer <= 0) this.hitAngleRad = null;
       }
       this.damageFlash = Math.max(0, this.damageFlash - dt * 1.15);
       if (this.noticeTimer > 0) this.noticeTimer -= dt;

@@ -118,15 +118,15 @@ export function TitleOverlay({
       {/* TOP ROW: Top-Left (Profile + Mode + Big Yellow/Orange START) | Top-Right (BP, UC, Gift, Audio, FullScreen) */}
       <div className="relative z-10 flex items-start justify-between gap-2">
         {/* Top-Left BGMI Cluster */}
-        <div className="flex flex-col items-start gap-2 pointer-events-auto">
+        <div className="flex flex-col items-start gap-1.5 sm:gap-2 pointer-events-auto">
           {/* Player Profile Card */}
-          <div className="tactical-panel rounded-md px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center gap-2.5">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-md bg-amber-500/25 border border-amber-400 flex items-center justify-center font-display font-extrabold text-amber-300 text-base sm:text-lg">
+          <div className="tactical-panel rounded-md px-2 py-1 sm:px-3.5 sm:py-2 flex items-center gap-2 sm:gap-2.5">
+            <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-md bg-amber-500/25 border border-amber-400 flex items-center justify-center font-display font-extrabold text-amber-300 text-sm sm:text-lg">
               DH
             </div>
             <div className="leading-tight">
               <div className="flex items-center gap-1.5">
-                <span className="font-display font-bold text-sm sm:text-base text-white tracking-wide">
+                <span className="font-display font-bold text-xs sm:text-base text-white tracking-wide">
                   {profile.name}
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 font-mono-num text-[9px] font-bold text-amber-200">
@@ -140,7 +140,7 @@ export function TitleOverlay({
           </div>
 
           {/* Mode Selector (Deshi Erangel Classic / TDM 4v4) */}
-          <div className="tactical-panel rounded-md p-1 flex items-center gap-1">
+          <div className="tactical-panel rounded-md p-0.5 sm:p-1 flex items-center gap-1">
             {([
               { id: 'classic', label: 'Deshi Erangel Classic' },
               { id: 'tdm', label: 'TDM 4v4' },
@@ -149,7 +149,7 @@ export function TitleOverlay({
                 key={m.id}
                 type="button"
                 onClick={() => onSelectMode(m.id)}
-                className={`px-2 py-1 sm:px-2.5 rounded text-[10px] sm:text-[11px] font-bold cursor-pointer whitespace-nowrap border transition-colors ${
+                className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded text-[10px] sm:text-[11px] font-bold cursor-pointer whitespace-nowrap border transition-colors ${
                   profile.mode === m.id
                     ? 'bg-amber-400/25 border-amber-400 text-amber-200'
                     : 'bg-transparent border-transparent text-stone-300 hover:text-white'
@@ -165,7 +165,7 @@ export function TitleOverlay({
             type="button"
             data-start="true"
             onClick={onStart}
-            className="px-6 py-2.5 sm:px-9 sm:py-3.5 rounded-md font-display font-extrabold text-xl sm:text-2xl md:text-3xl tracking-wider text-stone-950 bg-gradient-to-b from-amber-300 to-orange-500 hover:from-amber-200 hover:to-orange-400 active:scale-95 transition-transform cursor-pointer border-2 border-amber-100 shadow-[0_8px_24px_rgba(245,158,11,0.5)] whitespace-nowrap"
+            className="px-4 py-1.5 lg:px-7 lg:py-3 rounded-md font-display font-extrabold text-base sm:text-lg lg:text-2xl tracking-wider text-stone-950 bg-gradient-to-b from-amber-300 to-orange-500 hover:from-amber-200 hover:to-orange-400 active:scale-95 transition-transform cursor-pointer border-2 border-amber-100 shadow-[0_8px_24px_rgba(245,158,11,0.5)] whitespace-nowrap"
           >
             START · Match Shuru
           </button>

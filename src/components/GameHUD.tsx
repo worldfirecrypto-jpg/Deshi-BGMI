@@ -26,6 +26,7 @@ interface GameHUDProps {
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onFireChange: (active: boolean) => void;
+  onSpinFireDrag: (dx: number, dy: number) => void;
   onScope: () => void;
   onJump: () => void;
   onCrouch: () => void;
@@ -203,6 +204,7 @@ export function GameHUD({
   onToggleMute,
   onToggleFullscreen,
   onFireChange,
+  onSpinFireDrag,
   onScope,
   onJump,
   onCrouch,
@@ -228,6 +230,7 @@ export function GameHUD({
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
   const joyPointerId = useRef<number | null>(null);
+  const fireDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const [openMenu, setOpenMenu] = useState<'none' | 'voice' | 'emote' | 'heal'>('none');
 
   const updateJoystick = (clientX: number, clientY: number) => {
@@ -259,6 +262,10 @@ export function GameHUD({
   const ghostPct = Math.max(hpPct, Math.min(100, (hud.damageGhostHp / hud.maxHp) * 100));
   const totalHeals = hud.heals.medkit + hud.heals.bandage + hud.heals.energy;
   const activeSlot = hud.slots[hud.activeSlot];
+  const isSkydiving =
+    hud.parachutePhase === 'freefall' ||
+    hud.parachutePhase === 'parachute' ||
+    hud.parachutePhase === 'landing';
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none select-none overflow-hidden">
@@ -366,6 +373,27 @@ export function GameHUD({
               />
             </svg>
           )}
+        </div>
+      )}
+
+      {/* BGMI Directional Red Hit-Arc Indicator showing bullet direction */}
+      {!hud.inVehicle && hud.parachutePhase === 'none' && hud.hitAngleRad !== null && (
+        <div
+          aria-hidden="true"
+          data-testid="hit-direction-arc"
+          className="fixed left-1/2 top-1/2 pointer-events-none w-36 h-36 sm:w-44 sm:h-44 flex items-center justify-center"
+          style={{ transform: `translate(-50%, -50%) rotate(${hud.hitAngleRad}rad)` }}
+        >
+          <svg viewBox="0 0 100 100" className="w-full h-full">
+            <path
+              d="M 28 14 A 42 42 0 0 1 72 14"
+              fill="none"
+              stroke="#ef4444"
+              strokeWidth="6.5"
+              strokeLinecap="round"
+              opacity="0.92"
+            />
+          </svg>
         </div>
       )}
 
@@ -724,41 +752,47 @@ export function GameHUD({
               style={{ transform: `scale(${buttonScale})`, transformOrigin: 'bottom left' }}
               data-ui="true"
             >
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-active={hud.sprintLock || hud.sprinting}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleSprintLock();
-                  }}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    onSprintChange(true);
-                  }}
-                  onPointerUp={(e) => {
-                    e.stopPropagation();
-                    onSprintChange(false);
-                  }}
-                  className="touch-btn px-2 py-1 rounded-md text-[10px] font-bold text-amber-100 cursor-pointer flex items-center gap-1"
-                >
-                  <Lock className="w-3 h-3" />
-                  <span>Daudo</span>
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    setOpenMenu((m) => (m === 'heal' ? 'none' : 'heal'));
-                  }}
-                  className="touch-btn px-2 py-1 rounded-md text-[10px] font-bold text-emerald-200 cursor-pointer flex items-center gap-1"
-                >
-                  <Heart className="w-3 h-3 text-emerald-400" />
-                  <span>Heal ({totalHeals})</span>
-                </button>
-              </div>
+              {isSkydiving ? (
+                <div className="px-2.5 py-1 rounded-sm bg-black/60 border border-amber-300/60 text-[10px] font-bold text-amber-200 tracking-wide">
+                  {hud.parachutePhase === 'freefall' ? 'Glide / Dive · Udo' : 'Tiranga Parachute'}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-active={hud.sprintLock || hud.sprinting}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onToggleSprintLock();
+                    }}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      onSprintChange(true);
+                    }}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      onSprintChange(false);
+                    }}
+                    className="touch-btn px-2 py-1 rounded-md text-[10px] font-bold text-amber-100 cursor-pointer flex items-center gap-1"
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>Daudo</span>
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setOpenMenu((m) => (m === 'heal' ? 'none' : 'heal'));
+                    }}
+                    className="touch-btn px-2 py-1 rounded-md text-[10px] font-bold text-emerald-200 cursor-pointer flex items-center gap-1"
+                  >
+                    <Heart className="w-3 h-3 text-emerald-400" />
+                    <span>Heal ({totalHeals})</span>
+                  </button>
+                </div>
+              )}
               <div
                 ref={joyBaseRef}
                 onPointerDown={(e) => {
@@ -795,74 +829,76 @@ export function GameHUD({
               </div>
             </div>
 
-            {/* Bottom-Center: Armor Badges + HP/Boost Bar + 2 Gun Switch Slots */}
-            <div className="flex flex-col items-center gap-1 min-w-[160px] max-w-[300px] flex-1 pointer-events-auto" data-ui="true">
-              {/* Two Active Gun Switch Slots */}
-              <div className="flex items-center gap-1.5 w-full">
-                {([0, 1] as const).map((idx) => {
-                  const s = hud.slots[idx];
-                  const active = hud.activeSlot === idx;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      tabIndex={-1}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        onSwitchSlot(idx);
-                      }}
-                      className={`flex-1 px-2 py-1 rounded-sm text-left border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-amber-400/25 border-amber-400 text-amber-100'
-                          : 'bg-black/45 border-white/15 text-stone-300 hover:border-white/40'
-                      }`}
-                    >
-                      <div className="flex items-baseline justify-between gap-1 whitespace-nowrap">
-                        <span className="text-[10px] font-bold truncate">{WEAPON_SPECS[s.id].name}</span>
-                        <span className="font-mono-num text-[10px] text-amber-300">
-                          {s.magAmmo}/{s.reserveAmmo}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {hud.reloading && (
-                <div className="w-full h-1 rounded-full bg-black/70 overflow-hidden">
-                  <div className="h-full bg-amber-400" style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }} />
+            {/* Bottom-Center: Armor Badges + HP/Boost Bar + 2 Gun Switch Slots (hidden while skydiving) */}
+            {!isSkydiving && (
+              <div className="flex flex-col items-center gap-1 min-w-[160px] max-w-[300px] flex-1 pointer-events-auto" data-ui="true">
+                {/* Two Active Gun Switch Slots */}
+                <div className="flex items-center gap-1.5 w-full">
+                  {([0, 1] as const).map((idx) => {
+                    const s = hud.slots[idx];
+                    const active = hud.activeSlot === idx;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        tabIndex={-1}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onSwitchSlot(idx);
+                        }}
+                        className={`flex-1 px-2 py-1 rounded-sm text-left border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-amber-400/25 border-amber-400 text-amber-100'
+                            : 'bg-black/45 border-white/15 text-stone-300 hover:border-white/40'
+                        }`}
+                      >
+                        <div className="flex items-baseline justify-between gap-1 whitespace-nowrap">
+                          <span className="text-[10px] font-bold truncate">{WEAPON_SPECS[s.id].name}</span>
+                          <span className="font-mono-num text-[10px] text-amber-300">
+                            {s.magAmmo}/{s.reserveAmmo}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
 
-              {/* HP + Boost + Armor Level Readout */}
-              <div className="tactical-panel rounded-md px-2.5 py-1 w-full flex flex-col gap-1 pointer-events-none">
-                <div className="flex items-center justify-between gap-2 text-[10px] whitespace-nowrap">
-                  <div className="flex items-center gap-1.5 font-mono-num font-bold text-stone-200">
-                    <Shield className="w-3 h-3 text-sky-300" />
-                    <span>H{hud.armor.helmetLevel}</span>
-                    <span>V{hud.armor.vestLevel}</span>
-                  </div>
-                  <div className="font-mono-num font-bold text-white">
-                    HP {hud.hp} · {activeSlot.magAmmo}/{activeSlot.reserveAmmo}
-                  </div>
-                </div>
-                {hud.boost > 0 && (
-                  <div className="h-1 w-full bg-stone-900 rounded-sm overflow-hidden">
-                    <div className="h-full bg-sky-400" style={{ width: `${Math.min(100, hud.boost)}%` }} />
+                {hud.reloading && (
+                  <div className="w-full h-1 rounded-full bg-black/70 overflow-hidden">
+                    <div className="h-full bg-amber-400" style={{ width: `${Math.round(hud.reloadProgress * 100)}%` }} />
                   </div>
                 )}
-                <div className="relative h-2 w-full bg-stone-900/90 rounded-sm overflow-hidden border border-white/10">
-                  <div className="absolute inset-y-0 left-0 bg-red-500/80 transition-all duration-200" style={{ width: `${ghostPct}%` }} />
-                  <div
-                    className="absolute inset-y-0 left-0 transition-all duration-75"
-                    style={{
-                      width: `${hpPct}%`,
-                      background: hpPct > 55 ? '#e5e7eb' : hpPct > 28 ? '#f59e0b' : '#ef4444',
-                    }}
-                  />
+
+                {/* HP + Boost + Armor Level Readout */}
+                <div className="tactical-panel rounded-md px-2.5 py-1 w-full flex flex-col gap-1 pointer-events-none">
+                  <div className="flex items-center justify-between gap-2 text-[10px] whitespace-nowrap">
+                    <div className="flex items-center gap-1.5 font-mono-num font-bold text-stone-200">
+                      <Shield className="w-3 h-3 text-sky-300" />
+                      <span>H{hud.armor.helmetLevel}</span>
+                      <span>V{hud.armor.vestLevel}</span>
+                    </div>
+                    <div className="font-mono-num font-bold text-white">
+                      HP {hud.hp} · {activeSlot.magAmmo}/{activeSlot.reserveAmmo}
+                    </div>
+                  </div>
+                  {hud.boost > 0 && (
+                    <div className="h-1 w-full bg-stone-900 rounded-sm overflow-hidden">
+                      <div className="h-full bg-sky-400" style={{ width: `${Math.min(100, hud.boost)}%` }} />
+                    </div>
+                  )}
+                  <div className="relative h-2 w-full bg-stone-900/90 rounded-sm overflow-hidden border border-white/10">
+                    <div className="absolute inset-y-0 left-0 bg-red-500/80 transition-all duration-200" style={{ width: `${ghostPct}%` }} />
+                    <div
+                      className="absolute inset-y-0 left-0 transition-all duration-75"
+                      style={{
+                        width: `${hpPct}%`,
+                        background: hpPct > 55 ? '#e5e7eb' : hpPct > 28 ? '#f59e0b' : '#ef4444',
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Bottom-Right: Open Parachute (in freefall) OR combat action cluster */}
             <div
@@ -883,6 +919,8 @@ export function GameHUD({
                   Open Parachute
                 </button>
               )}
+              {!isSkydiving && (
+                <>
               <div className="flex flex-col gap-1.5">
                 <button
                   type="button"
@@ -972,35 +1010,75 @@ export function GameHUD({
                   <button
                     type="button"
                     tabIndex={-1}
+                    data-active={hud.canVault}
                     onClick={(e) => {
                       e.currentTarget.blur();
                       onJump();
                     }}
-                    aria-label="Koodo Jump"
-                    className="touch-btn w-9 h-9 md:w-11 md:h-11 rounded-full flex items-center justify-center text-[9px] font-bold text-white cursor-pointer"
+                    aria-label={hud.canVault ? 'Deewar Par Chhalang Vault' : 'Koodo Jump'}
+                    className={`touch-btn w-9 h-9 md:w-11 md:h-11 rounded-full flex items-center justify-center text-[9px] font-bold cursor-pointer ${
+                      hud.canVault ? 'border-amber-400 text-amber-300 bg-amber-500/25' : 'text-white'
+                    }`}
                   >
-                    Koodo
+                    {hud.canVault ? 'Vault' : 'Koodo'}
                   </button>
                 </div>
                 <button
                   type="button"
                   tabIndex={-1}
+                  data-fire-btn="true"
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore if unsupported
+                    }
+                    fireDragRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
                     onFireChange(true);
+                  }}
+                  onPointerMove={(e) => {
+                    e.stopPropagation();
+                    if (fireDragRef.current && fireDragRef.current.id === e.pointerId) {
+                      const dx = e.clientX - fireDragRef.current.x;
+                      const dy = e.clientY - fireDragRef.current.y;
+                      fireDragRef.current.x = e.clientX;
+                      fireDragRef.current.y = e.clientY;
+                      onSpinFireDrag(dx, dy);
+                    }
                   }}
                   onPointerUp={(e) => {
                     e.stopPropagation();
+                    if (fireDragRef.current && fireDragRef.current.id === e.pointerId) {
+                      fireDragRef.current = null;
+                    }
+                    try {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                    } catch {
+                      // ignore
+                    }
                     onFireChange(false);
                   }}
-                  onPointerCancel={() => onFireChange(false)}
-                  onPointerLeave={() => onFireChange(false)}
-                  aria-label="Fire Button"
-                  className="touch-fire-btn w-[64px] h-[64px] sm:w-[74px] sm:h-[74px] md:w-[88px] md:h-[88px] rounded-full flex items-center justify-center text-white font-display font-extrabold text-lg sm:text-xl tracking-wider cursor-pointer"
+                  onPointerCancel={(e) => {
+                    e.stopPropagation();
+                    if (fireDragRef.current && fireDragRef.current.id === e.pointerId) {
+                      fireDragRef.current = null;
+                    }
+                    onFireChange(false);
+                  }}
+                  aria-label="Spin Fire Button"
+                  className="touch-fire-btn touch-none w-[66px] h-[66px] sm:w-[76px] sm:h-[76px] md:w-[90px] md:h-[90px] rounded-full flex flex-col items-center justify-center text-white font-display font-extrabold leading-none cursor-pointer"
                 >
-                  FIRE
+                  <span className="text-lg sm:text-xl tracking-wider">FIRE</span>
+                  <span className="text-[9px] font-sans font-bold text-amber-100/90 tracking-tight mt-0.5">
+                    360° Aim
+                  </span>
                 </button>
               </div>
+              </>
+              )}
             </div>
           </div>
         )}

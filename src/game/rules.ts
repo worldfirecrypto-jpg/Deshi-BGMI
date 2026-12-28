@@ -19,7 +19,7 @@ export const WORLD_PLAY_RADIUS = 86;
 export const WORLD_TERRAIN_SIZE = 320;
 export const TOTAL_BOTS = 15;
 export const TOTAL_PLAYERS = TOTAL_BOTS + 1;
-export const MAX_CONCURRENT_ATTACKERS = 3;
+export const MAX_CONCURRENT_ATTACKERS = 2;
 
 export const DESHI_BOT_NAMES: readonly string[] = [
   'Veeru',
@@ -174,7 +174,7 @@ export const ZONE_PHASES: readonly {
   radius: number;
   dps: number;
 }[] = [
-  { wait: 22, shrink: 24, radius: 60, dps: 2.5 },
+  { wait: 48, shrink: 28, radius: 64, dps: 1.8 },
   { wait: 18, shrink: 20, radius: 40, dps: 5 },
   { wait: 15, shrink: 18, radius: 22, dps: 9 },
   { wait: 12, shrink: 16, radius: 10, dps: 14 },
@@ -454,6 +454,115 @@ export function acquireAttackToken(
   if (activeAttackers.size >= maxTokens) return false;
   activeAttackers.add(botId);
   return true;
+}
+
+export interface BotMemoryInput {
+  alertTimer: number;
+  lastSeenX: number;
+  lastSeenZ: number;
+  reactionTimer: number;
+  noiseHeardTimer: number;
+  distToPlayer: number;
+  playerX: number;
+  playerZ: number;
+  hasLineOfSight: boolean;
+  playerFiringRecent: boolean;
+  playerProne: boolean;
+  role: BotRole;
+  dropGraceActive: boolean;
+  dt: number;
+}
+
+export type BotMemoryIntent = 'patrol' | 'investigate_last_seen' | 'engage_player';
+
+export interface BotMemoryOutput {
+  alertTimer: number;
+  lastSeenX: number;
+  lastSeenZ: number;
+  reactionTimer: number;
+  noiseHeardTimer: number;
+  intent: BotMemoryIntent;
+  canFire: boolean;
+}
+
+/**
+ * Authentic BGMI Bot Perception & Memory:
+ * - Drop grace protects freshly landed players from instant spawn-swarming.
+ * - Bots only spot players within realistic sight distance WITH clear Line of Sight (shorter when prone).
+ * - Gunshots within earshot attract nearby bots to investigate the sound origin.
+ * - Losing Line of Sight triggers a 4.5s last-seen memory window before the bot forgets and returns to patrol.
+ */
+export function stepBotMemory(input: BotMemoryInput): BotMemoryOutput {
+  if (input.dropGraceActive) {
+    return {
+      alertTimer: Math.max(0, input.alertTimer - input.dt * 2),
+      lastSeenX: input.lastSeenX,
+      lastSeenZ: input.lastSeenZ,
+      reactionTimer: 0,
+      noiseHeardTimer: 0,
+      intent: 'patrol',
+      canFire: false,
+    };
+  }
+
+  let sightRange = input.role === 'marksman' ? 35 : input.role === 'flanker' ? 28 : 25;
+  if (input.playerProne) sightRange *= 0.6;
+  const hearRange = 38;
+
+  const canSeePlayer = input.hasLineOfSight && input.distToPlayer <= sightRange;
+  const heardShot = input.playerFiringRecent && input.distToPlayer <= hearRange;
+
+  let alertTimer = Math.max(0, input.alertTimer - input.dt);
+  let noiseHeardTimer = Math.max(0, input.noiseHeardTimer - input.dt);
+  let reactionTimer = Math.max(0, input.reactionTimer - input.dt);
+  let lastSeenX = input.lastSeenX;
+  let lastSeenZ = input.lastSeenZ;
+
+  if (canSeePlayer) {
+    if (input.alertTimer <= 0) {
+      reactionTimer = input.role === 'marksman' ? 0.65 : 0.52;
+    }
+    alertTimer = 4.5;
+    lastSeenX = input.playerX;
+    lastSeenZ = input.playerZ;
+    return {
+      alertTimer,
+      lastSeenX,
+      lastSeenZ,
+      reactionTimer,
+      noiseHeardTimer,
+      intent: 'engage_player',
+      canFire: reactionTimer <= 0,
+    };
+  }
+
+  if (heardShot) {
+    noiseHeardTimer = 3.2;
+    lastSeenX = input.playerX;
+    lastSeenZ = input.playerZ;
+  }
+
+  if (alertTimer > 0 || noiseHeardTimer > 0) {
+    return {
+      alertTimer,
+      lastSeenX,
+      lastSeenZ,
+      reactionTimer,
+      noiseHeardTimer,
+      intent: 'investigate_last_seen',
+      canFire: false,
+    };
+  }
+
+  return {
+    alertTimer: 0,
+    lastSeenX,
+    lastSeenZ,
+    reactionTimer: 0,
+    noiseHeardTimer: 0,
+    intent: 'patrol',
+    canFire: false,
+  };
 }
 
 export function evaluateMatchEnd(params: {
